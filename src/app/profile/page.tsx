@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { UserCircle, Edit3, CheckCircle2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { SidebarLayout } from '@/components/layout/SidebarLayout';
 import { ResumeUploader } from '@/components/dashboard/ResumeUploader';
+import { Button } from '@/components/ui/Button';
+import { Panel } from '@/components/ui/Panel';
 import { useAuthStore } from '@/store/useAuthStore';
 import toast from 'react-hot-toast';
 
@@ -17,39 +18,40 @@ interface DeveloperIdentity {
   bio: string;
 }
 
+const PROFILE_STORAGE_KEY = 'skillforge_dev_profile';
+
 export default function ProfilePage() {
   const { user } = useAuthStore();
   const parsed = user?.parsedResume;
 
   const [identity, setIdentity] = useState<DeveloperIdentity>({
     fullName: '',
-    headline: 'Full-Stack Software Engineer',
+    headline: '',
     institution: '',
-    graduationYear: '2023 – 2027',
+    graduationYear: '',
     githubUrl: '',
     linkedinUrl: '',
     bio: '',
   });
-
   const [isEditing, setIsEditing] = useState(false);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('skillforge_dev_profile');
+      const saved = localStorage.getItem(PROFILE_STORAGE_KEY);
       if (saved) {
         setIdentity(JSON.parse(saved) as DeveloperIdentity);
         return;
       }
     } catch {
-      // Ignore error
+      // Ignore malformed cache
     }
 
     if (user || parsed) {
       setIdentity({
         fullName: parsed?.candidateName || user?.displayName || '',
-        headline: parsed?.targetRoleFit || 'Full-Stack Software Engineer',
+        headline: parsed?.targetRoleFit || '',
         institution: parsed?.education?.[0]?.institution || '',
-        graduationYear: parsed?.education?.[0]?.year || '2023 – 2027',
+        graduationYear: parsed?.education?.[0]?.year || '',
         githubUrl: '',
         linkedinUrl: '',
         bio: parsed?.summary || '',
@@ -59,154 +61,168 @@ export default function ProfilePage() {
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('skillforge_dev_profile', JSON.stringify(identity));
+    try {
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(identity));
+    } catch {
+      // Ignore storage error
     }
     setIsEditing(false);
-    toast.success('Developer profile updated');
+    toast.success('Profile details saved');
   };
+
+  const displayName =
+    identity.fullName.trim() ||
+    parsed?.candidateName ||
+    user?.displayName ||
+    'Not set';
+
+  const displayHeadline =
+    identity.headline.trim() || parsed?.targetRoleFit || 'Not set';
+
+  const displayInstitution =
+    identity.institution.trim() ||
+    parsed?.education?.[0]?.institution ||
+    'Not set';
+
+  const displayBatch =
+    identity.graduationYear.trim() || parsed?.education?.[0]?.year || 'Not set';
 
   return (
     <SidebarLayout>
-      <div className="space-y-8">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-xl">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-lg shadow-indigo-500/25">
-                <UserCircle className="h-8 w-8" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-lg font-bold text-white">
-                    {identity.fullName || parsed?.candidateName || 'Candidate'}
-                  </h2>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-400">
-                    <CheckCircle2 className="h-3 w-3" /> Active Profile
-                  </span>
-                </div>
-                <p className="text-xs text-indigo-300 mt-0.5">
-                  {identity.headline || parsed?.targetRoleFit || 'Software Engineer'}
-                </p>
-                <p className="text-xs text-slate-400 mt-0.5">{user?.email}</p>
-              </div>
-            </div>
+      <div className="sf-stagger">
+        <ResumeUploader />
 
-            <button
-              type="button"
+        {/* Profile details section preserved in the same borderless tonal system */}
+        <section className="mt-[60px] lg:mt-[80px]">
+          <div className="mb-[22px] flex flex-wrap items-center justify-between gap-4">
+            <h2 className="font-display text-[26px] font-bold tracking-[-0.015em] text-[var(--ink)]">
+              Profile details
+            </h2>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => setIsEditing((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
             >
-              <Edit3 className="h-3.5 w-3.5 text-indigo-400" />
-              {isEditing ? 'Cancel' : 'Edit Profile'}
-            </button>
+              {isEditing ? 'Cancel' : 'Edit details'}
+            </Button>
           </div>
 
-          {isEditing ? (
-            <form
-              onSubmit={handleSaveProfile}
-              className="mt-6 space-y-4 border-t border-slate-800 pt-5"
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300">
-                    Full Name
+          <Panel radius="lg" className="px-7 py-6 sm:px-[34px] sm:py-[30px]">
+            {isEditing ? (
+              <form onSubmit={handleSaveProfile} className="space-y-5">
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                  <label className="block text-[13.5px] font-medium text-[var(--mu)]">
+                    Full name
+                    <input
+                      type="text"
+                      value={identity.fullName}
+                      onChange={(e) =>
+                        setIdentity({ ...identity, fullName: e.target.value })
+                      }
+                      placeholder="Your full name"
+                      className="mt-2 w-full rounded-[10px] border-0 bg-[var(--bg)] px-3.5 py-3 text-[15px] font-medium text-[var(--ink)] placeholder:text-[var(--mu)]"
+                    />
                   </label>
-                  <input
-                    type="text"
-                    value={identity.fullName}
-                    onChange={(e) =>
-                      setIdentity({ ...identity, fullName: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
+
+                  <label className="block text-[13.5px] font-medium text-[var(--mu)]">
+                    Target role
+                    <input
+                      type="text"
+                      value={identity.headline}
+                      onChange={(e) =>
+                        setIdentity({ ...identity, headline: e.target.value })
+                      }
+                      placeholder="e.g. Backend Engineer"
+                      className="mt-2 w-full rounded-[10px] border-0 bg-[var(--bg)] px-3.5 py-3 text-[15px] font-medium text-[var(--ink)] placeholder:text-[var(--mu)]"
+                    />
+                  </label>
+
+                  <label className="block text-[13.5px] font-medium text-[var(--mu)]">
+                    Institution
+                    <input
+                      type="text"
+                      value={identity.institution}
+                      onChange={(e) =>
+                        setIdentity({
+                          ...identity,
+                          institution: e.target.value,
+                        })
+                      }
+                      placeholder="College or university"
+                      className="mt-2 w-full rounded-[10px] border-0 bg-[var(--bg)] px-3.5 py-3 text-[15px] font-medium text-[var(--ink)] placeholder:text-[var(--mu)]"
+                    />
+                  </label>
+
+                  <label className="block text-[13.5px] font-medium text-[var(--mu)]">
+                    Graduation batch
+                    <input
+                      type="text"
+                      value={identity.graduationYear}
+                      onChange={(e) =>
+                        setIdentity({
+                          ...identity,
+                          graduationYear: e.target.value,
+                        })
+                      }
+                      placeholder="e.g. 2023 – 2027"
+                      className="mt-2 w-full rounded-[10px] border-0 bg-[var(--bg)] px-3.5 py-3 text-[15px] font-medium text-[var(--ink)] placeholder:text-[var(--mu)]"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex justify-end gap-3 pt-1">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setIsEditing(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" variant="primary">
+                    Save details
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <span className="block text-[13px] text-[var(--mu)]">
+                    Name
+                  </span>
+                  <strong className="mt-1 block text-[15px] font-semibold text-[var(--ink)]">
+                    {displayName}
+                  </strong>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300">
-                    Target Track / Role
-                  </label>
-                  <input
-                    type="text"
-                    value={identity.headline}
-                    onChange={(e) =>
-                      setIdentity({ ...identity, headline: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
+                  <span className="block text-[13px] text-[var(--mu)]">
+                    Target role
+                  </span>
+                  <strong className="mt-1 block text-[15px] font-semibold text-[var(--ink)]">
+                    {displayHeadline}
+                  </strong>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300">
-                    Institution / University
-                  </label>
-                  <input
-                    type="text"
-                    value={identity.institution}
-                    onChange={(e) =>
-                      setIdentity({ ...identity, institution: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
+                  <span className="block text-[13px] text-[var(--mu)]">
+                    Institution
+                  </span>
+                  <strong className="mt-1 block text-[15px] font-semibold text-[var(--ink)]">
+                    {displayInstitution}
+                  </strong>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300">
-                    Graduation Batch
-                  </label>
-                  <input
-                    type="text"
-                    value={identity.graduationYear}
-                    onChange={(e) =>
-                      setIdentity({
-                        ...identity,
-                        graduationYear: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
+                  <span className="block text-[13px] text-[var(--mu)]">
+                    Batch
+                  </span>
+                  <strong className="sf-tabular mt-1 block font-mono text-[14.5px] font-medium text-[var(--ink)]">
+                    {displayBatch}
+                  </strong>
                 </div>
               </div>
-
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  className="rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-5 py-2 text-xs font-semibold text-white hover:from-indigo-500 hover:to-purple-500"
-                >
-                  Save Profile
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="mt-5 grid grid-cols-1 gap-4 border-t border-slate-800 pt-4 sm:grid-cols-3 text-xs">
-              <div>
-                <span className="text-slate-500">Institution</span>
-                <p className="mt-0.5 font-semibold text-slate-200">
-                  {identity.institution ||
-                    parsed?.education?.[0]?.institution ||
-                    'Not specified'}
-                </p>
-              </div>
-              <div>
-                <span className="text-slate-500">Batch</span>
-                <p className="mt-0.5 font-mono text-slate-200">
-                  {identity.graduationYear ||
-                    parsed?.education?.[0]?.year ||
-                    '2023 – 2027'}
-                </p>
-              </div>
-              <div>
-                <span className="text-slate-500">Target Role</span>
-                <p className="mt-0.5 font-semibold text-indigo-300">
-                  {identity.headline ||
-                    parsed?.targetRoleFit ||
-                    'Full-Stack Engineer'}
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <ResumeUploader />
+            )}
+          </Panel>
+        </section>
       </div>
     </SidebarLayout>
   );

@@ -1,843 +1,1020 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef, memo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ALL_DSA_PROBLEMS } from '@/lib/dsa/problemBank';
+import { CodeEvaluationResult, SupportedLanguage } from '@/types/interview';
+import { Button } from '@/components/ui/Button';
+import { Chip } from '@/components/ui/Chip';
+import { Panel } from '@/components/ui/Panel';
 import {
-  Play,
-  Pause,
-  Loader2,
-  CheckCircle2,
-  XCircle,
-  Search,
-  Copy,
-  RotateCcw,
-  Code2,
-  Sparkles,
-  Check,
-  X,
-} from 'lucide-react';
-import {
-  CodeEvaluationResult,
-  DSAProblem,
-  SupportedLanguage,
-} from '@/types/interview';
-import { ALL_DSA_PROBLEMS, DSA_CATEGORIES } from '@/lib/dsa/problemBank';
+  EmptyPanel,
+  NoticePanel,
+  SkeletonBlock,
+} from '@/components/ui/States';
 import toast from 'react-hot-toast';
 
-interface Props {
+type BankProblem = (typeof ALL_DSA_PROBLEMS)[number];
+type ProblemTab = 'description' | 'hints' | 'approach' | 'solution';
+type ConsoleTab = 'testcases' | 'custom' | 'evaluation';
+type RunStatus = 'idle' | 'running' | 'passed' | 'failed' | 'error';
+
+interface DSAArenaProps {
   onEvaluationComplete?: (result: CodeEvaluationResult) => void;
 }
 
-const SessionStopwatch = memo(({ resetKey }: { resetKey: string }) => {
-  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
-  const [isRunning, setIsRunning] = useState<boolean>(true);
+const SOLVED_STORAGE_KEY = 'skillforge_solved_dsa';
 
-  useEffect(() => {
-    setElapsedSeconds(0);
-  }, [resetKey]);
+const LANGUAGE_LABELS: Record<SupportedLanguage, string> = {
+  cpp: 'C++',
+  python: 'Python',
+  java: 'Java',
+  javascript: 'JavaScript',
+};
 
-  useEffect(() => {
-    if (!isRunning) return;
-    const interval = setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isRunning]);
+const formatStopwatch = (seconds: number): string => {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
+};
 
-  const m = Math.floor(elapsedSeconds / 60)
-    .toString()
-    .padStart(2, '0');
-  const s = (elapsedSeconds % 60).toString().padStart(2, '0');
+const getSolutionCode = (
+  problem: BankProblem,
+  lang: SupportedLanguage
+): string | null => {
+  const withSolution = problem as BankProblem & {
+    solutionCode?: Partial<Record<SupportedLanguage, string>>;
+  };
+  return withSolution.solutionCode?.[lang] ?? null;
+};
+
+interface NativeCodeEditorProps {
+  value: string;
+  onChange: (nextValue: string) => void;
+  language: SupportedLanguage;
+  onRunShortcut: () => void;
+}
+
+const NativeCodeEditor = ({
+  value,
+  onChange,
+  language,
+  onRunShortcut,
+}: NativeCodeEditorProps) => {
+  const gutterRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const lineCount = useMemo(() => {
+    const count = value.split('\n').length;
+    return Math.max(count, 12);
+  }, [value]);
+
+  const handleScroll = () => {
+    if (gutterRef.current && textareaRef.current) {
+      gutterRef.current.scrollTop = textareaRef.current.scrollTop;
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      onRunShortcut();
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const updated = `${value.slice(0, start)}    ${value.slice(end)}`;
+      onChange(updated);
+      requestAnimationFrame(() => {
+        el.selectionStart = start + 4;
+        el.selectionEnd = start + 4;
+      });
+    }
+  };
 
   return (
-    <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs">
-      <span className="font-mono font-semibold text-indigo-300">
-        {m}:{s}
-      </span>
-      <button
-        type="button"
-        onClick={() => setIsRunning((prev) => !prev)}
-        className="text-slate-400 hover:text-white"
+    <div className="flex h-[360px] w-full overflow-hidden rounded-[14px] bg-[var(--cd)]">
+      <div
+        ref={gutterRef}
+        aria-hidden="true"
+        className="sf-tabular w-[52px] shrink-0 select-none overflow-hidden py-[18px] pr-3 text-right font-mono text-[13.5px] leading-[1.75] text-[var(--mu)] opacity-60"
       >
-        {isRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-      </button>
+        {Array.from({ length: lineCount }, (_, idx) => (
+          <div key={idx}>{idx + 1}</div>
+        ))}
+      </div>
+
+      <textarea
+        ref={textareaRef}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={handleScroll}
+        onKeyDown={handleKeyDown}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoComplete="off"
+        autoCorrect="off"
+        aria-label={`${LANGUAGE_LABELS[language]} code editor`}
+        className="h-full w-full resize-none border-0 bg-transparent py-[18px] pr-5 pl-1 font-mono text-[13.5px] leading-[1.75] text-[var(--ink)] outline-none focus-visible:outline-none"
+      />
     </div>
   );
-});
-SessionStopwatch.displayName = 'SessionStopwatch';
+};
 
-const NativeCodeEditor = memo(
-  ({
-    value,
-    onChange,
-    fontSize,
-  }: {
-    value: string;
-    onChange: (val: string) => void;
-    fontSize: number;
-  }) => {
-    const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-    const gutterRef = useRef<HTMLDivElement | null>(null);
-
-    const lineCount = useMemo(() => {
-      return Math.max(1, value.split('\n').length);
-    }, [value]);
-
-    const handleScroll = () => {
-      if (textareaRef.current && gutterRef.current) {
-        gutterRef.current.scrollTop = textareaRef.current.scrollTop;
-      }
-    };
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        const el = e.currentTarget;
-        const start = el.selectionStart;
-        const end = el.selectionEnd;
-        const nextVal = value.substring(0, start) + '    ' + value.substring(end);
-        onChange(nextVal);
-
-        requestAnimationFrame(() => {
-          if (textareaRef.current) {
-            textareaRef.current.selectionStart = start + 4;
-            textareaRef.current.selectionEnd = start + 4;
-          }
-        });
-      }
-    };
-
-    return (
-      <div
-        className="relative flex h-[340px] w-full overflow-hidden bg-slate-950 font-mono"
-        style={{ fontSize: `${fontSize}px`, lineHeight: '1.6' }}
-      >
-        <div
-          ref={gutterRef}
-          className="select-none overflow-hidden border-r border-slate-800 bg-slate-900/80 py-3 px-3 text-right text-slate-500"
-          style={{ minWidth: '3.2rem' }}
-        >
-          {Array.from({ length: lineCount }, (_, idx) => (
-            <div key={idx}>{idx + 1}</div>
-          ))}
-        </div>
-
-        <textarea
-          ref={textareaRef}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onScroll={handleScroll}
-          onKeyDown={handleKeyDown}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoComplete="off"
-          autoCorrect="off"
-          className="h-full w-full flex-1 resize-none overflow-y-auto bg-transparent p-3 font-mono text-slate-100 caret-indigo-400 focus:outline-none"
-          style={{
-            fontSize: `${fontSize}px`,
-            lineHeight: '1.6',
-            tabSize: 4,
-          }}
-        />
-      </div>
-    );
-  }
-);
-NativeCodeEditor.displayName = 'NativeCodeEditor';
-
-export const DSAArena = ({ onEvaluationComplete }: Props) => {
-  const [selectedProblem, setSelectedProblem] = useState<DSAProblem>(ALL_DSA_PROBLEMS[0]);
+export const DSAArena = ({ onEvaluationComplete }: DSAArenaProps) => {
+  const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [language, setLanguage] = useState<SupportedLanguage>('cpp');
-  const [code, setCode] = useState<string>(ALL_DSA_PROBLEMS[0].starterCode.cpp);
-  const [fontSize, setFontSize] = useState<number>(13);
-
-  const [showProblemBrowser, setShowProblemBrowser] = useState<boolean>(false);
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [selectedDifficulty, setSelectedDifficulty] = useState<'All' | 'Easy' | 'Medium' | 'Hard'>('All');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-
-  const [leftTab, setLeftTab] = useState<'description' | 'hints' | 'editorial' | 'solution'>('description');
-  const [consoleTab, setConsoleTab] = useState<'testcases' | 'custom' | 'report'>('testcases');
-  const [activeCaseIdx, setActiveCaseIdx] = useState<number>(0);
-  const [customInput, setCustomInput] = useState<string>(
-    ALL_DSA_PROBLEMS[0].testCases?.[0]?.input || ''
+  const [code, setCode] = useState<string>(
+    ALL_DSA_PROBLEMS[0]?.starterCode.cpp ?? ''
   );
 
-  const [isEvaluating, setIsEvaluating] = useState(false);
+  // Left & bottom tabs
+  const [problemTab, setProblemTab] = useState<ProblemTab>('description');
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab>('testcases');
+  const [revealedHints, setRevealedHints] = useState<number>(1);
+
+  // Execution & evaluation state
+  const [runStatus, setRunStatus] = useState<RunStatus>('idle');
+  const [runMode, setRunMode] = useState<'run' | 'submit'>('run');
   const [evaluation, setEvaluation] = useState<CodeEvaluationResult | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [copiedSolution, setCopiedSolution] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [customInput, setCustomInput] = useState<string>(
+    ALL_DSA_PROBLEMS[0]?.testCases?.[0]?.input ?? ''
+  );
+
+  // Timer & solved tracking (hydrated inside useEffect to prevent SSR mismatch)
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [solvedIds, setSolvedIds] = useState<string[]>([]);
 
+  // Problem browser modal
+  const [browserOpen, setBrowserOpen] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [difficultyFilter, setDifficultyFilter] = useState<
+    'All' | 'Easy' | 'Medium' | 'Hard'
+  >('All');
+  const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedProblem = ALL_DSA_PROBLEMS[selectedIndex] ?? ALL_DSA_PROBLEMS[0];
+
+  // Hydrate solved problem IDs on mount
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('skillforge_solved_dsa');
+      const saved = localStorage.getItem(SOLVED_STORAGE_KEY);
       if (saved) {
-        setSolvedIds(JSON.parse(saved) as string[]);
+        const parsed = JSON.parse(saved) as unknown;
+        if (Array.isArray(parsed)) {
+          setSolvedIds(
+            parsed.filter((item): item is string => typeof item === 'string')
+          );
+        }
       }
     } catch {
-      // Ignore storage error
+      // Ignore malformed cache
     }
   }, []);
 
-  const filteredProblems = useMemo(() => {
-    if (!showProblemBrowser) return [];
-    return ALL_DSA_PROBLEMS.filter((p) => {
-      const matchesCat =
-        selectedCategory === 'All' || p.category === selectedCategory;
-      const matchesDiff =
-        selectedDifficulty === 'All' || p.difficulty === selectedDifficulty;
-      const matchesSearch =
-        !searchQuery.trim() ||
-        p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        String(p.number).includes(searchQuery.trim());
-      return matchesCat && matchesDiff && matchesSearch;
-    });
-  }, [showProblemBrowser, selectedCategory, selectedDifficulty, searchQuery]);
+  // Stopwatch timer
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
-  const handleSelectProblem = (problem: DSAProblem) => {
-    setSelectedProblem(problem);
-    setCode(problem.starterCode[language]);
-    setCustomInput(problem.testCases?.[0]?.input || '');
-    setActiveCaseIdx(0);
+  // Keyboard Escape handler for the problem browser
+  useEffect(() => {
+    if (!browserOpen) return;
+    requestAnimationFrame(() => searchInputRef.current?.focus());
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setBrowserOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [browserOpen]);
+
+  const categories = useMemo(() => {
+    const unique = Array.from(
+      new Set(ALL_DSA_PROBLEMS.map((p) => p.category))
+    );
+    return ['All', ...unique];
+  }, []);
+
+  const filteredProblems = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return ALL_DSA_PROBLEMS.map((problem, idx) => ({ problem, idx })).filter(
+      ({ problem }) => {
+        if (
+          difficultyFilter !== 'All' &&
+          problem.difficulty !== difficultyFilter
+        ) {
+          return false;
+        }
+        if (categoryFilter !== 'All' && problem.category !== categoryFilter) {
+          return false;
+        }
+        if (!query) return true;
+        return (
+          problem.title.toLowerCase().includes(query) ||
+          problem.category.toLowerCase().includes(query) ||
+          problem.companyTag.toLowerCase().includes(query)
+        );
+      }
+    );
+  }, [categoryFilter, difficultyFilter, searchQuery]);
+
+  if (!selectedProblem) {
+    return (
+      <EmptyPanel
+        title="No problems available"
+        description="The problem bank could not be loaded."
+      />
+    );
+  }
+
+  const isSolved = solvedIds.includes(selectedProblem.id);
+  const difficultyColor =
+    selectedProblem.difficulty === 'Easy'
+      ? 'text-[var(--gd)]'
+      : selectedProblem.difficulty === 'Medium'
+      ? 'text-[var(--wn)]'
+      : 'text-[var(--er)]';
+
+  const handleSelectProblem = (index: number) => {
+    const target = ALL_DSA_PROBLEMS[index];
+    if (!target) return;
+    setSelectedIndex(index);
+    setCode(target.starterCode[language]);
+    setCustomInput(target.testCases?.[0]?.input ?? '');
     setEvaluation(null);
-    setLeftTab('description');
-    setShowProblemBrowser(false);
+    setRunStatus('idle');
+    setRunError(null);
+    setElapsedSeconds(0);
+    setProblemTab('description');
+    setConsoleTab('testcases');
+    setRevealedHints(1);
+    setBrowserOpen(false);
   };
 
-  const handleLanguageChange = (lang: SupportedLanguage) => {
-    setLanguage(lang);
-    setCode(selectedProblem.starterCode[lang]);
+  const handleLanguageChange = (nextLang: SupportedLanguage) => {
+    setLanguage(nextLang);
+    setCode(selectedProblem.starterCode[nextLang]);
     setEvaluation(null);
+    setRunStatus('idle');
+    setRunError(null);
   };
 
   const handleResetCode = () => {
     setCode(selectedProblem.starterCode[language]);
     setEvaluation(null);
-    toast.success('Code reset to starter template');
+    setRunStatus('idle');
+    setRunError(null);
+    toast.success('Starter code restored');
   };
 
-  const handleCopyCode = async () => {
-    await navigator.clipboard.writeText(code);
-    setCopied(true);
-    toast.success('Copied to clipboard');
-    setTimeout(() => setCopied(false), 1800);
-  };
+  const executeCode = async (mode: 'run' | 'submit') => {
+    const trimmed = code.trim();
+    if (!trimmed) {
+      toast.error('Write your solution in the editor first');
+      return;
+    }
 
-  const handleCopySolutionToEditor = () => {
-    const sol = selectedProblem.solutionCode[language];
-    setCode(sol);
-    setCopiedSolution(true);
-    toast.success('Reference solution loaded in editor');
-    setTimeout(() => setCopiedSolution(false), 1800);
-  };
+    setRunMode(mode);
+    setRunStatus('running');
+    setRunError(null);
 
-  const handleEvaluate = async (mode: 'run' | 'submit') => {
-    setIsEvaluating(true);
+    if (mode === 'submit') {
+      setConsoleTab('evaluation');
+    } else if (consoleTab !== 'custom') {
+      setConsoleTab('testcases');
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
     try {
-      const res = await fetch('/api/code/evaluate', {
+      const response = await fetch('/api/code/evaluate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           problemTitle: selectedProblem.title,
-          problemDescription: selectedProblem.description,
           language,
           code,
-          starterCode: selectedProblem.starterCode[language],
-          solutionCode: selectedProblem.solutionCode[language],
-          testCases: selectedProblem.testCases || [],
-          customInput: consoleTab === 'custom' ? customInput : '',
+          testCases: selectedProblem.testCases,
+          customInput:
+            consoleTab === 'custom' && customInput.trim()
+              ? customInput.trim()
+              : undefined,
         }),
       });
 
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Evaluation failed');
+      const json = (await response.json()) as {
+        data?: CodeEvaluationResult;
+        error?: string;
+      };
 
-      const resultData: CodeEvaluationResult = json.data;
-      setEvaluation(resultData);
-      setConsoleTab(mode === 'submit' ? 'report' : 'testcases');
-
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('skillforge_last_eval', JSON.stringify(resultData));
+      if (!response.ok || !json.data) {
+        throw new Error(json.error || 'Could not evaluate your code.');
       }
 
-      const allPassed =
-        (resultData.passedCount ?? 0) > 0 &&
-        resultData.passedCount === resultData.totalCount &&
-        resultData.score >= 80;
+      const result = json.data;
+      setEvaluation(result);
 
-      if (allPassed && !solvedIds.includes(selectedProblem.id)) {
-        const updatedSolved = [...solvedIds, selectedProblem.id];
-        setSolvedIds(updatedSolved);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('skillforge_solved_dsa', JSON.stringify(updatedSolved));
+      const hasTestResults =
+        Array.isArray(result.testResults) && result.testResults.length > 0;
+      const allTestsPassed = hasTestResults
+        ? result.testResults!.every((t) => t.passed)
+        : result.score >= 70;
+
+      setRunStatus(allTestsPassed ? 'passed' : 'failed');
+
+      if (mode === 'submit') {
+        onEvaluationComplete?.(result);
+
+        try {
+          localStorage.setItem(
+            'skillforge_last_dsa_problem',
+            selectedProblem.title
+          );
+        } catch {
+          // Ignore storage error
         }
-      }
 
-      onEvaluationComplete?.(resultData);
-
-      if (allPassed) {
-        toast.success('Accepted! All test cases passed.');
+        if (allTestsPassed && !solvedIds.includes(selectedProblem.id)) {
+          const nextSolved = [...solvedIds, selectedProblem.id];
+          setSolvedIds(nextSolved);
+          try {
+            localStorage.setItem(
+              SOLVED_STORAGE_KEY,
+              JSON.stringify(nextSolved)
+            );
+          } catch {
+            // Ignore storage error
+          }
+          toast.success(`Solved ${selectedProblem.title}`);
+        } else if (allTestsPassed) {
+          toast.success('Submission accepted');
+        } else {
+          toast('Submission evaluated — review failed cases and complexity');
+        }
       } else {
-        toast.error(resultData.status || 'Wrong Answer');
+        toast.success(
+          allTestsPassed ? 'All test cases passed' : 'Test run complete'
+        );
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Evaluation error');
+      const message =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Evaluation timed out after 15 seconds. Please click Retry run.'
+          : err instanceof Error
+          ? err.message
+          : 'Failed to run code evaluation. Please try again.';
+      setRunStatus('error');
+      setRunError(message);
+      toast.error(message);
     } finally {
-      setIsEvaluating(false);
+      clearTimeout(timeoutId);
     }
   };
 
-  const currentTestCases = selectedProblem.testCases || [];
+  const hints = selectedProblem.hints ?? [];
+  const constraints = selectedProblem.constraints ?? [];
+  const testCases = selectedProblem.testCases ?? [];
+  const solutionSnippet = getSolutionCode(selectedProblem, language);
 
   return (
-    <div className="w-full space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/80 px-5 py-3.5 shadow-lg">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400">
-            <Code2 className="h-4 w-4" />
-          </div>
-          <span className="font-mono text-xs text-slate-400">
-            #{selectedProblem.number}
-          </span>
-          <h2 className="text-sm font-bold text-white">
-            {selectedProblem.title}
-          </h2>
-          <span className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-300">
-            {selectedProblem.category}
-          </span>
-          <span
-            className={`rounded-lg px-2.5 py-0.5 text-[11px] font-bold ${
-              selectedProblem.difficulty === 'Easy'
-                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                : selectedProblem.difficulty === 'Medium'
-                ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                : 'bg-red-500/15 text-red-400 border border-red-500/30'
-            }`}
-          >
-            {selectedProblem.difficulty}
-          </span>
+    <div className="w-full">
+      {/* Header Bar */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="font-display m-0 text-[clamp(30px,4vw,48px)] font-bold leading-[1.08] tracking-[-0.04em] text-[var(--ink)]">
+            {selectedIndex + 1}. {selectedProblem.title}
+          </h1>
+          <p className="mt-2 mb-0 text-[14px] text-[var(--mu)]">
+            {selectedProblem.category} ·{' '}
+            <span className={`font-medium ${difficultyColor}`}>
+              {selectedProblem.difficulty}
+            </span>
+            {selectedProblem.companyTag ? ` · ${selectedProblem.companyTag}` : ''}
+            {isSolved && (
+              <span className="ml-2 font-medium text-[var(--gd)]">· Solved</span>
+            )}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-300">
-            Solved: <strong className="text-indigo-400">{solvedIds.length}</strong> / {ALL_DSA_PROBLEMS.length}
-          </span>
-
-          <button
-            type="button"
-            onClick={() => setShowProblemBrowser((prev) => !prev)}
-            className="rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow transition hover:from-indigo-500 hover:to-purple-500"
+        <div className="flex flex-wrap items-center gap-3.5 pt-1">
+          <span
+            aria-label="Elapsed practice time"
+            className="sf-tabular font-mono text-[14.5px] text-[var(--ink)]"
           >
-            {showProblemBrowser ? 'Close Problem Bank' : 'Browse 210+ Problems'}
-          </button>
-
-          <SessionStopwatch resetKey={selectedProblem.id} />
+            {formatStopwatch(elapsedSeconds)}
+          </span>
+          <span className="sf-tabular text-[14px] text-[var(--mu)]">
+            {solvedIds.length} of {ALL_DSA_PROBLEMS.length} solved
+          </span>
+          <Button variant="secondary" onClick={() => setBrowserOpen(true)}>
+            All problems
+          </Button>
         </div>
       </div>
 
-      {showProblemBrowser && (
-        <div className="rounded-2xl border border-indigo-500/30 bg-slate-900/95 p-5 space-y-4 shadow-2xl">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-            <span className="flex items-center gap-1.5 text-xs font-bold text-indigo-300">
-              <Sparkles className="h-4 w-4" /> Showing {filteredProblems.length} Problems
-            </span>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search problems..."
-                  className="rounded-xl border border-slate-700 bg-slate-950 pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950 p-0.5">
-                {(['All', 'Easy', 'Medium', 'Hard'] as const).map((diff) => (
-                  <button
-                    key={diff}
-                    type="button"
-                    onClick={() => setSelectedDifficulty(diff)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                      selectedDifficulty === diff
-                        ? 'bg-indigo-600 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {diff}
-                  </button>
-                ))}
-              </div>
-
+      {/* Split Workspace */}
+      <div className="mt-9 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(280px,0.9fr)_1.3fr] lg:gap-14">
+        {/* Left Column: Problem Details Tabs */}
+        <div className="min-w-0">
+          <div
+            role="tablist"
+            aria-label="Problem details"
+            className="mb-5 inline-flex flex-wrap gap-0.5 rounded-[10px] bg-[var(--fl)] p-1"
+          >
+            {(
+              [
+                ['description', 'Description'],
+                ['hints', 'Hints'],
+                ['approach', 'Approach'],
+                ['solution', 'Solution'],
+              ] as Array<[ProblemTab, string]>
+            ).map(([tabId, label]) => (
               <button
+                key={tabId}
                 type="button"
-                onClick={() => setShowProblemBrowser(false)}
-                className="rounded-lg p-1 text-slate-400 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('All')}
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                selectedCategory === 'All'
-                  ? 'border-indigo-500 bg-indigo-600 text-white'
-                  : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              All ({ALL_DSA_PROBLEMS.length})
-            </button>
-            {DSA_CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                  selectedCategory === cat
-                    ? 'border-indigo-500 bg-indigo-600 text-white'
-                    : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
+                role="tab"
+                aria-selected={problemTab === tabId}
+                onClick={() => setProblemTab(tabId)}
+                className={`sf-btn rounded-[7px] border-0 px-3.5 py-[7px] text-[14px] font-semibold cursor-pointer ${
+                  problemTab === tabId
+                    ? 'bg-[var(--hv)] text-[var(--ink)]'
+                    : 'bg-transparent text-[var(--mu)] hover:text-[var(--ink)]'
                 }`}
               >
-                {cat}
+                {label}
               </button>
             ))}
           </div>
 
-          <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 divide-y divide-slate-800/70">
-            {filteredProblems.map((prob) => {
-              const isSolved = solvedIds.includes(prob.id);
-              const isSelected = selectedProblem.id === prob.id;
-              return (
-                <button
-                  key={prob.id}
-                  type="button"
-                  onClick={() => handleSelectProblem(prob)}
-                  className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-xs transition ${
-                    isSelected
-                      ? 'bg-indigo-600/20 text-white'
-                      : 'hover:bg-slate-900 text-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="w-8 font-mono text-slate-500">
-                      #{prob.number}
-                    </span>
-                    <span className="font-semibold text-slate-100">{prob.title}</span>
-                    {isSolved && (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                    )}
-                  </div>
+          {problemTab === 'description' && (
+            <div className="space-y-4">
+              <p className="m-0 text-[15px] leading-[1.65] text-[var(--ink)]">
+                {selectedProblem.description}
+              </p>
 
-                  <div className="flex items-center gap-4">
-                    <span className="rounded bg-slate-900 px-2 py-0.5 text-[11px] text-indigo-300">
-                      {prob.category}
-                    </span>
-                    <span
-                      className={`w-14 text-right font-semibold ${
-                        prob.difficulty === 'Easy'
-                          ? 'text-emerald-400'
-                          : prob.difficulty === 'Medium'
-                          ? 'text-amber-400'
-                          : 'text-red-400'
-                      }`}
-                    >
-                      {prob.difficulty}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-12 items-start">
-        <div className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/70 lg:col-span-5 overflow-hidden shadow-xl">
-          <div className="flex items-center border-b border-slate-800 bg-slate-950 px-2">
-            {[
-              { id: 'description', label: 'Description' },
-              { id: 'hints', label: 'Hints' },
-              { id: 'editorial', label: 'Approach' },
-              { id: 'solution', label: 'Solution' },
-            ].map((tab) => {
-              const isActive = leftTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setLeftTab(tab.id as typeof leftTab)}
-                  className={`border-b-2 px-3.5 py-2.5 text-xs font-semibold transition ${
-                    isActive
-                      ? 'border-indigo-500 text-indigo-400'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="p-5 space-y-5 max-h-[580px] overflow-y-auto">
-            {leftTab === 'description' && (
-              <>
-                <p className="text-xs leading-relaxed text-slate-200">
-                  {selectedProblem.description}
-                </p>
-
-                <div className="space-y-2.5">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-400">
-                    Examples
-                  </h4>
-                  {currentTestCases.map((tc, idx) => (
+              {testCases.length > 0 ? (
+                <div className="space-y-3">
+                  {testCases.slice(0, 3).map((tc, idx) => (
                     <div
                       key={idx}
-                      className="rounded-xl border border-slate-800 bg-slate-950/80 p-3.5 space-y-1 font-mono text-xs"
+                      className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]"
                     >
-                      <div className="text-slate-300">
-                        <span className="text-indigo-400">Input:</span> {tc.input}
-                      </div>
-                      <div className="text-emerald-300">
-                        <span className="text-slate-400">Output:</span> {tc.expectedOutput}
+                      <div>{tc.input}</div>
+                      <div className="text-[var(--mu)]">
+                        Output:{' '}
+                        <span className="text-[var(--ink)]">
+                          {tc.expectedOutput}
+                        </span>
                       </div>
                       {tc.explanation && (
-                        <div className="font-sans text-[11px] text-slate-400 pt-1">
+                        <div className="mt-1 font-sans text-[13px] text-[var(--mu)]">
                           {tc.explanation}
                         </div>
                       )}
                     </div>
                   ))}
                 </div>
+              ) : (
+                <div className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
+                  {selectedProblem.examples}
+                </div>
+              )}
 
-                {selectedProblem.constraints && (
-                  <div className="space-y-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-400">
-                      Constraints
-                    </h4>
-                    <ul className="space-y-1 rounded-xl border border-slate-800 bg-slate-950/80 p-3.5 font-mono text-xs text-slate-300">
-                      {selectedProblem.constraints.map((c, idx) => (
-                        <li key={idx}>• {c}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </>
-            )}
-
-            {leftTab === 'hints' && (
-              <div className="space-y-3">
-                {(selectedProblem.hints || []).map((hint, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-xl border border-slate-800 bg-slate-950/80 p-3.5 space-y-1"
-                  >
-                    <p className="text-[11px] font-bold text-indigo-400">
-                      Hint #{idx + 1}
+              {(constraints.length > 0 ||
+                selectedProblem.optimalTimeComplexity) && (
+                <div className="space-y-1.5 pt-1 text-[14px] text-[var(--mu)]">
+                  {constraints.map((c, idx) => (
+                    <p key={idx} className="m-0 font-mono text-[13px]">
+                      {c}
                     </p>
-                    <p className="text-xs leading-relaxed text-slate-200">{hint}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                  {selectedProblem.optimalTimeComplexity && (
+                    <p className="m-0 pt-1 text-[14px] text-[var(--mu)]">
+                      Aim for{' '}
+                      <span className="font-mono text-[var(--ink)]">
+                        {selectedProblem.optimalTimeComplexity}
+                      </span>{' '}
+                      time
+                      {selectedProblem.optimalSpaceComplexity ? (
+                        <>
+                          {' '}
+                          and{' '}
+                          <span className="font-mono text-[var(--ink)]">
+                            {selectedProblem.optimalSpaceComplexity}
+                          </span>{' '}
+                          space
+                        </>
+                      ) : null}
+                      .
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
-            {leftTab === 'editorial' && (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-1.5">
-                  <h4 className="text-xs font-bold text-indigo-400">Optimal Approach</h4>
-                  <p className="text-xs leading-relaxed text-slate-200">
-                    {selectedProblem.optimalApproach}
+          {problemTab === 'hints' && (
+            <div className="space-y-3">
+              {hints.length === 0 ? (
+                <Panel radius="md" className="px-5 py-4">
+                  <p className="m-0 text-[14.5px] text-[var(--mu)]">
+                    No hints are listed for this problem. Try writing a brute-force solution first, then look for repeated work.
                   </p>
-                </div>
+                </Panel>
+              ) : (
+                <>
+                  {hints.slice(0, revealedHints).map((hint, idx) => (
+                    <Panel key={idx} radius="md" className="px-5 py-4">
+                      <span className="mb-1 block text-[12.5px] font-semibold text-[var(--ac)]">
+                        Hint {idx + 1}
+                      </span>
+                      <p className="m-0 text-[14.5px] leading-[1.6] text-[var(--ink)]">
+                        {hint}
+                      </p>
+                    </Panel>
+                  ))}
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3.5">
-                    <span className="text-[11px] text-slate-400">Time Complexity</span>
-                    <p className="mt-1 font-mono text-xs font-bold text-emerald-400">
-                      {selectedProblem.optimalTimeComplexity || 'O(N)'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3.5">
-                    <span className="text-[11px] text-slate-400">Space Complexity</span>
-                    <p className="mt-1 font-mono text-xs font-bold text-indigo-400">
-                      {selectedProblem.optimalSpaceComplexity || 'O(N)'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
+                  {revealedHints < hints.length && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setRevealedHints((prev) => prev + 1)}
+                    >
+                      Reveal next hint ({revealedHints} of {hints.length})
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
-            {leftTab === 'solution' && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-indigo-300">
-                    {language.toUpperCase()} Reference Solution
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopySolutionToEditor}
-                    className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-500"
-                  >
-                    {copiedSolution ? 'Loaded' : 'Load into Editor'}
-                  </button>
-                </div>
+          {problemTab === 'approach' && (
+            <Panel radius="md" className="space-y-4 px-6 py-5">
+              <p className="m-0 text-[14.5px] leading-[1.65] text-[var(--ink)]">
+                {selectedProblem.optimalApproach ||
+                  'Identify the core invariant, track previously seen state with an auxiliary structure, and aim to pass through the input once.'}
+              </p>
 
-                <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
-                  {selectedProblem.solutionCode[language]}
+              {(selectedProblem.optimalTimeComplexity ||
+                selectedProblem.optimalSpaceComplexity) && (
+                <div className="flex flex-wrap gap-2">
+                  {selectedProblem.optimalTimeComplexity && (
+                    <Chip tone="accent">
+                      Time {selectedProblem.optimalTimeComplexity}
+                    </Chip>
+                  )}
+                  {selectedProblem.optimalSpaceComplexity && (
+                    <Chip tone="success">
+                      Space {selectedProblem.optimalSpaceComplexity}
+                    </Chip>
+                  )}
+                </div>
+              )}
+            </Panel>
+          )}
+
+          {problemTab === 'solution' && (
+            <div className="space-y-3">
+              {solutionSnippet ? (
+                <pre className="m-0 overflow-x-auto rounded-[14px] bg-[var(--cd)] p-5 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
+                  <code>{solutionSnippet}</code>
                 </pre>
-              </div>
-            )}
-          </div>
+              ) : (
+                <Panel radius="md" className="space-y-3 px-6 py-5">
+                  <p className="m-0 text-[14.5px] leading-[1.65] text-[var(--ink)]">
+                    No pre-written {LANGUAGE_LABELS[language]} reference solution is stored for this problem.
+                  </p>
+                  {selectedProblem.optimalApproach && (
+                    <p className="m-0 text-[14px] leading-[1.6] text-[var(--mu)]">
+                      Optimal strategy: {selectedProblem.optimalApproach}
+                    </p>
+                  )}
+                  <p className="m-0 text-[13.5px] text-[var(--mu)]">
+                    Submit your attempt in the editor to get complexity analysis and edge-case feedback.
+                  </p>
+                </Panel>
+              )}
+            </div>
+          )}
         </div>
 
-        <div className="space-y-4 lg:col-span-7">
-          <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 shadow-xl">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <select
-                  value={language}
-                  onChange={(e) => handleLanguageChange(e.target.value as SupportedLanguage)}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white focus:outline-none"
-                >
-                  <option value="cpp">C++ (GCC)</option>
-                  <option value="python">Python 3</option>
-                  <option value="java">Java</option>
-                  <option value="javascript">JavaScript</option>
-                </select>
+        {/* Right Column: Editor, Controls & Test Console */}
+        <div className="min-w-0">
+          {/* Language & Reset Toolbar */}
+          <div className="mb-3.5 flex items-center justify-between gap-3">
+            <select
+              aria-label="Programming language"
+              value={language}
+              onChange={(e) =>
+                handleLanguageChange(e.target.value as SupportedLanguage)
+              }
+              className="w-auto rounded-[10px] border-0 bg-[var(--fl)] px-3.5 py-2.5 text-[15px] font-medium text-[var(--ink)]"
+            >
+              <option value="cpp">C++</option>
+              <option value="python">Python</option>
+              <option value="java">Java</option>
+              <option value="javascript">JavaScript</option>
+            </select>
 
-                <select
-                  value={fontSize}
-                  onChange={(e) => setFontSize(Number(e.target.value))}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-300 focus:outline-none"
-                >
-                  <option value={12}>12px</option>
-                  <option value={13}>13px</option>
-                  <option value={15}>15px</option>
-                  <option value={16}>16px</option>
-                </select>
-              </div>
+            <Button
+              variant="secondary"
+              disabled={runStatus === 'running'}
+              onClick={handleResetCode}
+            >
+              Reset
+            </Button>
+          </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleCopyCode}
-                  className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-300 hover:text-white"
-                >
-                  {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                  {copied ? 'Copied' : 'Copy'}
-                </button>
+          {/* Code Editor */}
+          <NativeCodeEditor
+            value={code}
+            onChange={setCode}
+            language={language}
+            onRunShortcut={() => void executeCode('run')}
+          />
 
-                <button
-                  type="button"
-                  onClick={handleResetCode}
-                  className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-300 hover:text-white"
-                >
-                  <RotateCcw className="h-3 w-3" /> Reset
-                </button>
-              </div>
-            </div>
-
-            <NativeCodeEditor
-              value={code}
-              onChange={setCode}
-              fontSize={fontSize}
-            />
-
-            <div className="flex items-center justify-end gap-2.5 border-t border-slate-800 bg-slate-950 px-4 py-2.5">
-              <button
-                type="button"
-                onClick={() => handleEvaluate('run')}
-                disabled={isEvaluating}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+          {/* Run & Submit Buttons */}
+          <div className="mt-4 mb-7 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[13px] text-[var(--mu)]">
+              Ctrl+Enter runs test cases · Tab indents
+            </span>
+            <div className="flex items-center gap-3">
+              <Button
+                variant="secondary"
+                disabled={runStatus === 'running'}
+                onClick={() => void executeCode('run')}
               >
-                {isEvaluating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Run Code
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleEvaluate('submit')}
-                disabled={isEvaluating}
-                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-5 py-1.5 text-xs font-semibold text-white shadow hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50"
+                {runStatus === 'running' && runMode === 'run'
+                  ? 'Running...'
+                  : 'Run code'}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={runStatus === 'running'}
+                onClick={() => void executeCode('submit')}
               >
-                {isEvaluating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Submit Solution
-              </button>
+                {runStatus === 'running' && runMode === 'submit'
+                  ? 'Submitting...'
+                  : 'Submit'}
+              </Button>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 overflow-hidden shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950 px-3">
-              <div className="flex items-center">
-                {[
-                  { id: 'testcases', label: 'Test Cases' },
-                  { id: 'custom', label: 'Custom Input' },
-                  { id: 'report', label: 'Evaluation Report' },
-                ].map((t) => {
-                  const isActive = consoleTab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setConsoleTab(t.id as typeof consoleTab)}
-                      className={`border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
-                        isActive
-                          ? 'border-indigo-500 text-indigo-400'
-                          : 'border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                })}
-              </div>
+          {/* Bottom Console Tabs */}
+          <div
+            role="tablist"
+            aria-label="Execution console"
+            className="mb-4 inline-flex flex-wrap gap-0.5 rounded-[10px] bg-[var(--fl)] p-1"
+          >
+            {(
+              [
+                ['testcases', 'Test cases'],
+                ['custom', 'Custom input'],
+                ['evaluation', 'Evaluation'],
+              ] as Array<[ConsoleTab, string]>
+            ).map(([tabId, label]) => (
+              <button
+                key={tabId}
+                type="button"
+                role="tab"
+                aria-selected={consoleTab === tabId}
+                onClick={() => setConsoleTab(tabId)}
+                className={`sf-btn rounded-[7px] border-0 px-3.5 py-[7px] text-[14px] font-semibold cursor-pointer ${
+                  consoleTab === tabId
+                    ? 'bg-[var(--hv)] text-[var(--ink)]'
+                    : 'bg-transparent text-[var(--mu)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
-              {evaluation && (
-                <span
-                  className={`font-mono text-xs font-bold ${
-                    evaluation.passedCount === evaluation.totalCount &&
-                    (evaluation.passedCount ?? 0) > 0
-                      ? 'text-emerald-400'
-                      : 'text-red-400'
-                  }`}
-                >
-                  {evaluation.status || 'Evaluated'} ({evaluation.passedCount ?? 0}/
-                  {evaluation.totalCount ?? currentTestCases.length} Passed)
-                </span>
-              )}
+          {/* Running State */}
+          {runStatus === 'running' && (
+            <div aria-label="Running code" className="space-y-3">
+              <SkeletonBlock className="h-[88px] rounded-[12px]" />
+              <SkeletonBlock className="h-[88px] rounded-[12px]" />
             </div>
+          )}
 
-            <div className="p-4">
-              {consoleTab === 'testcases' && (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap gap-1.5">
-                    {currentTestCases.map((_, idx) => {
-                      const caseResult = evaluation?.testResults?.[idx];
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setActiveCaseIdx(idx)}
-                          className={`flex items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-semibold transition ${
-                            activeCaseIdx === idx
-                              ? 'border-indigo-500 bg-indigo-500/20 text-white'
-                              : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {caseResult &&
-                            (caseResult.passed ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                            ) : (
-                              <XCircle className="h-3.5 w-3.5 text-red-400" />
-                            ))}
-                          Case {idx + 1}
-                        </button>
-                      );
-                    })}
-                  </div>
+          {/* Error State */}
+          {runStatus === 'error' && runError && (
+            <NoticePanel
+              tone="error"
+              title="Execution failed"
+              description={runError}
+              actionLabel="Retry run"
+              onAction={() => void executeCode(runMode)}
+            />
+          )}
 
-                  {currentTestCases[activeCaseIdx] && (
-                    <div className="grid gap-3 sm:grid-cols-3 font-mono text-xs">
-                      <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                        <span className="text-[10px] text-slate-500 block mb-1">
-                          Input
+          {/* Console: Test Cases Tab */}
+          {runStatus !== 'running' &&
+            runStatus !== 'error' &&
+            consoleTab === 'testcases' && (
+              <div className="space-y-3">
+                {evaluation?.testResults && evaluation.testResults.length > 0 ? (
+                  <>
+                    <div className="flex flex-wrap items-center gap-3 text-[13.5px]">
+                      <Chip
+                        tone={runStatus === 'passed' ? 'success' : 'error'}
+                      >
+                        {runStatus === 'passed' ? 'Passed' : 'Failed'} ·{' '}
+                        {evaluation.passedCount ??
+                          evaluation.testResults.filter((t) => t.passed).length}{' '}
+                        of{' '}
+                        {evaluation.totalCount ?? evaluation.testResults.length}
+                      </Chip>
+                      {typeof evaluation.runtimeMs === 'number' && (
+                        <span className="sf-tabular font-mono text-[var(--mu)]">
+                          {evaluation.runtimeMs} ms
                         </span>
-                        <span className="text-slate-200">
-                          {currentTestCases[activeCaseIdx].input}
+                      )}
+                      {evaluation.memoryMb && (
+                        <span className="sf-tabular font-mono text-[var(--mu)]">
+                          {evaluation.memoryMb}
                         </span>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                        <span className="text-[10px] text-slate-500 block mb-1">
-                          Expected Output
-                        </span>
-                        <span className="text-emerald-300">
-                          {currentTestCases[activeCaseIdx].expectedOutput}
-                        </span>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                        <span className="text-[10px] text-slate-500 block mb-1">
-                          Your Output
-                        </span>
-                        <span
-                          className={
-                            evaluation?.testResults?.[activeCaseIdx]
-                              ? evaluation.testResults[activeCaseIdx].passed
-                                ? 'text-emerald-400'
-                                : 'text-red-400'
-                              : 'text-slate-500'
-                          }
-                        >
-                          {evaluation?.testResults?.[activeCaseIdx]?.actualOutput || '—'}
-                        </span>
-                      </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              )}
 
-              {consoleTab === 'custom' && (
-                <div className="space-y-3">
-                  <textarea
-                    value={customInput}
-                    onChange={(e) => setCustomInput(e.target.value)}
-                    rows={2}
-                    placeholder="Enter custom input..."
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
-                  {evaluation?.customOutput && (
-                    <div className="rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-indigo-200">
-                      {evaluation.customOutput}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {consoleTab === 'report' && (
-                <div>
-                  {!evaluation ? (
-                    <p className="py-6 text-center text-xs text-slate-500">
-                      Submit your solution to view AI complexity analysis and test results.
-                    </p>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5 text-xs">
-                        <span
-                          className={`font-bold ${
-                            evaluation.passedCount === evaluation.totalCount &&
-                            (evaluation.passedCount ?? 0) > 0
-                              ? 'text-emerald-400'
-                              : 'text-red-400'
-                          }`}
-                        >
-                          {evaluation.status || 'Evaluated'}
-                        </span>
-
-                        <div className="flex items-center gap-4 font-mono text-slate-300">
-                          <span>Time: <strong className="text-indigo-300">{evaluation.timeComplexity}</strong></span>
-                          <span>Space: <strong className="text-purple-300">{evaluation.spaceComplexity}</strong></span>
-                          <span className="text-emerald-400 font-bold">Score: {evaluation.score}/100</span>
+                    {evaluation.testResults.map((tr, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]"
+                      >
+                        <div className="mb-1 flex items-center justify-between gap-2 font-sans text-[12.5px] font-semibold">
+                          <span className="text-[var(--mu)]">
+                            Case {idx + 1}
+                          </span>
+                          <span
+                            className={
+                              tr.passed
+                                ? 'text-[var(--gd)]'
+                                : 'text-[var(--er)]'
+                            }
+                          >
+                            {tr.passed ? 'Passed' : 'Failed'}
+                          </span>
+                        </div>
+                        <div>Input: {tr.input}</div>
+                        <div>Expected: {tr.expectedOutput}</div>
+                        <div>
+                          Your output:{' '}
+                          <span
+                            className={
+                              tr.passed
+                                ? 'text-[var(--gd)]'
+                                : 'text-[var(--er)]'
+                            }
+                          >
+                            {tr.actualOutput}
+                          </span>
                         </div>
                       </div>
-
-                      <p className="text-xs leading-relaxed text-slate-200">
-                        {evaluation.feedback}
-                      </p>
+                    ))}
+                  </>
+                ) : testCases.length > 0 ? (
+                  testCases.map((tc, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]"
+                    >
+                      <div>Input: {tc.input}</div>
+                      <div>Expected: {tc.expectedOutput}</div>
+                      <div className="text-[var(--mu)]">
+                        Your output: run your code to see it here
+                      </div>
                     </div>
-                  )}
-                </div>
+                  ))
+                ) : (
+                  <div className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
+                    <div>{selectedProblem.examples}</div>
+                    <div className="text-[var(--mu)]">
+                      Your output: run your code to see it here
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+          {/* Console: Custom Input Tab */}
+          {runStatus !== 'running' &&
+            runStatus !== 'error' &&
+            consoleTab === 'custom' && (
+              <div className="space-y-3">
+                <textarea
+                  rows={4}
+                  aria-label="Custom test input"
+                  value={customInput}
+                  onChange={(e) => setCustomInput(e.target.value)}
+                  placeholder="Enter custom input, for example: nums = [3, 2, 4], target = 6"
+                  className="w-full resize-y rounded-[12px] border-0 bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)] placeholder:text-[var(--mu)]"
+                />
+                {evaluation?.customOutput && (
+                  <div className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
+                    <span className="block text-[12px] text-[var(--mu)]">
+                      Output
+                    </span>
+                    <div>{evaluation.customOutput}</div>
+                  </div>
+                )}
+              </div>
+            )}
+
+          {/* Console: Evaluation Tab */}
+          {runStatus !== 'running' &&
+            runStatus !== 'error' &&
+            consoleTab === 'evaluation' && (
+              <div>
+                {!evaluation ? (
+                  <Panel radius="md" className="px-6 py-5">
+                    <p className="m-0 text-[14.5px] text-[var(--mu)]">
+                      Run or submit your solution to see time complexity, space complexity, and missed edge cases.
+                    </p>
+                  </Panel>
+                ) : (
+                  <Panel radius="md" className="space-y-4 px-6 py-5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Chip tone={evaluation.isOptimal ? 'success' : 'warning'}>
+                        {evaluation.isOptimal
+                          ? 'Optimal approach'
+                          : 'Can be optimized'}
+                      </Chip>
+                      <Chip tone="accent">Time {evaluation.timeComplexity}</Chip>
+                      <Chip tone="default">
+                        Space {evaluation.spaceComplexity}
+                      </Chip>
+                      <span className="sf-tabular ml-auto font-display text-[22px] font-bold text-[var(--ink)]">
+                        {evaluation.score}/100
+                      </span>
+                    </div>
+
+                    <p className="m-0 text-[14.5px] leading-[1.65] text-[var(--ink)]">
+                      {evaluation.feedback}
+                    </p>
+
+                    {evaluation.edgeCasesMissed.length > 0 && (
+                      <div className="space-y-2">
+                        <span className="block text-[13px] font-medium text-[var(--mu)]">
+                          Edge cases to watch
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {evaluation.edgeCasesMissed.map((edge, idx) => (
+                            <Chip key={idx} tone="warning">
+                              {edge}
+                            </Chip>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </Panel>
+                )}
+              </div>
+            )}
+        </div>
+      </div>
+
+      {/* Problem Bank Modal ("All problems") */}
+      {browserOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Browse all DSA problems"
+          onClick={() => setBrowserOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[85vh] w-full max-w-[760px] flex-col rounded-[24px] bg-[var(--bg)] p-6 sm:p-7"
+            style={{ boxShadow: 'var(--menu-shadow)' }}
+          >
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display m-0 text-[22px] font-bold text-[var(--ink)]">
+                  All problems
+                </h2>
+                <p className="mt-0.5 mb-0 text-[13.5px] text-[var(--mu)]">
+                  {solvedIds.length} of {ALL_DSA_PROBLEMS.length} solved
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setBrowserOpen(false)}
+              >
+                Close
+              </Button>
+            </div>
+
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-[1.4fr_1fr]">
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by title, topic, or company"
+                className="w-full rounded-[10px] border-0 bg-[var(--fl)] px-3.5 py-2.5 text-[14.5px] font-medium text-[var(--ink)] placeholder:text-[var(--mu)]"
+              />
+              <select
+                aria-label="Filter by topic"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="w-full rounded-[10px] border-0 bg-[var(--fl)] px-3.5 py-2.5 text-[14.5px] font-medium text-[var(--ink)]"
+              >
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === 'All' ? 'All topics' : cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="mb-4 flex flex-wrap gap-2">
+              {(['All', 'Easy', 'Medium', 'Hard'] as const).map((diff) => (
+                <Chip
+                  key={diff}
+                  pressed={difficultyFilter === diff}
+                  onClick={() => setDifficultyFilter(diff)}
+                >
+                  {diff}
+                </Chip>
+              ))}
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+              {filteredProblems.length === 0 ? (
+                <EmptyPanel
+                  title="No matching problems"
+                  description="Try clearing your search or selecting a different topic or difficulty."
+                  actionLabel="Reset filters"
+                  onAction={() => {
+                    setSearchQuery('');
+                    setDifficultyFilter('All');
+                    setCategoryFilter('All');
+                  }}
+                />
+              ) : (
+                filteredProblems.map(({ problem, idx }) => {
+                  const active = idx === selectedIndex;
+                  const solved = solvedIds.includes(problem.id);
+                  const diffTone =
+                    problem.difficulty === 'Easy'
+                      ? 'text-[var(--gd)]'
+                      : problem.difficulty === 'Medium'
+                      ? 'text-[var(--wn)]'
+                      : 'text-[var(--er)]';
+
+                  return (
+                    <button
+                      key={problem.id}
+                      type="button"
+                      onClick={() => handleSelectProblem(idx)}
+                      className={`flex w-full items-center justify-between gap-4 rounded-[14px] border-0 px-4 py-3.5 text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[var(--acs)] text-[var(--ink)]'
+                          : 'bg-[var(--fl)] text-[var(--ink)] hover:bg-[var(--hv)]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="block truncate text-[14.5px] font-semibold">
+                          <span className="sf-tabular mr-2 font-mono text-[13px] text-[var(--mu)]">
+                            {idx + 1}.
+                          </span>
+                          {problem.title}
+                        </span>
+                        <span className="block truncate text-[12.5px] text-[var(--mu)]">
+                          {problem.category}
+                          {solved ? ' · Solved' : ''}
+                        </span>
+                      </div>
+
+                      <span
+                        className={`shrink-0 text-[13.5px] font-medium ${diffTone}`}
+                      >
+                        {problem.difficulty}
+                      </span>
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

@@ -1,15 +1,38 @@
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
+import {
+  Bricolage_Grotesque,
+  Schibsted_Grotesk,
+  JetBrains_Mono,
+} from 'next/font/google';
 import './globals.css';
 import { SidebarLayout } from '@/components/layout/SidebarLayout';
 import { Toaster } from 'react-hot-toast';
 
-const inter = Inter({ subsets: ['latin'] });
+const bricolage = Bricolage_Grotesque({
+  subsets: ['latin'],
+  weight: ['500', '600', '700', '800'],
+  variable: '--font-display',
+  display: 'swap',
+});
+
+const schibsted = Schibsted_Grotesk({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-sans',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  variable: '--font-mono',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
-  title: 'Skill-Forge | AI Technical Interview & DSA Workspace',
+  title: 'Skill-Forge — Interview and DSA practice',
   description:
-    'AI-powered technical interview studio, 210+ problem DSA arena, and ATS resume profiler.',
+    'Mock technical interviews, 210+ DSA problems, and ATS resume analysis for engineering students.',
 };
 
 export default function RootLayout({
@@ -18,17 +41,30 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
-      <body className={`${inter.className} bg-slate-950 text-slate-100 antialiased`}>
+    <html
+      lang="en"
+      data-skin="dark"
+      suppressHydrationWarning
+      className={`${bricolage.variable} ${schibsted.variable} ${jetbrainsMono.variable}`}
+    >
+      <body className="min-h-screen bg-[var(--bg)] text-[var(--ink)] font-sans antialiased">
         <SidebarLayout>{children}</SidebarLayout>
         <Toaster
-          position="top-right"
+          position="bottom-center"
           toastOptions={{
+            duration: 3000,
+            ariaProps: {
+              role: 'status',
+              'aria-live': 'polite',
+            },
             style: {
-              background: '#0f172a',
-              color: '#f8fafc',
-              border: '1px solid #334155',
-              fontSize: '12px',
+              background: 'var(--ink)',
+              color: 'var(--bg)',
+              border: 'none',
+              borderRadius: '12px',
+              fontSize: '14px',
+              fontWeight: 600,
+              padding: '13px 22px',
             },
           }}
         />
