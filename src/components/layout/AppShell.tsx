@@ -23,6 +23,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
   const [hydrated, setHydrated] = useState(false);
   const [skin, setSkin] = useState<'dark' | 'light'>('dark');
   const [isOffline, setIsOffline] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
 
   useEffect(() => {
     // Hydrate theme preference (dark stays default)
@@ -38,7 +39,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
       document.documentElement.setAttribute('data-skin', 'dark');
     }
 
-    // Hydrate cached user on client mount so refresh preserves session
+    // Hydrate cached verified user on client mount so refresh preserves session
     try {
       const cached = localStorage.getItem(AUTH_STORAGE_KEY);
       if (cached) {
@@ -56,9 +57,22 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
 
-    // Sync with Firebase Auth state & Firestore profile
+    // Sync with Firebase Auth state & enforce email verification for password accounts
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
+        const isPasswordAccount = fbUser.providerData.some(
+          (provider) => provider.providerId === 'password'
+        );
+
+        if (isPasswordAccount && !fbUser.emailVerified) {
+          setUnverifiedEmail(fbUser.email || 'your email address');
+          setUser(null);
+          setLoading(false);
+          return;
+        }
+
+        setUnverifiedEmail(null);
+
         const currentStored = useAuthStore.getState().user;
         let parsedResume: ParsedResumeData | undefined =
           currentStored?.parsedResume;
@@ -82,6 +96,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
           ...(parsedResume ? { parsedResume } : {}),
         });
       } else {
+        setUnverifiedEmail(null);
         setUser(null);
       }
       setLoading(false);
@@ -112,6 +127,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
   const handleLogout = async () => {
     try {
       await signOut(auth);
+      setUnverifiedEmail(null);
       setUser(null);
       toast.success('Signed out');
     } catch {
@@ -119,7 +135,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
     }
   };
 
-  const isAuthenticated = hydrated && Boolean(user);
+  const isAuthenticated = hydrated && Boolean(user) && !unverifiedEmail;
 
   const displayUserName = hydrated
     ? user?.parsedResume?.candidateName ||
@@ -135,7 +151,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
   return (
     <ShellMountedContext.Provider value={true}>
       <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-        {/* Unauthenticated Login Screen */}
+        {/* Unauthenticated or Unverified Auth Screen */}
         <div
           className={
             isAuthenticated
@@ -143,7 +159,11 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
               : 'flex min-h-screen items-center justify-center px-5 py-10'
           }
         >
-          <LoginForm />
+          <LoginForm
+            unverifiedEmail={unverifiedEmail}
+            onVerified={() => setUnverifiedEmail(null)}
+            onCancelVerification={() => setUnverifiedEmail(null)}
+          />
         </div>
 
         {/* Authenticated Borderless TopBar Shell */}
