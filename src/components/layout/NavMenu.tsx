@@ -93,7 +93,7 @@ export const NavMenu = ({
       role="dialog"
       aria-label="Navigation menu"
       aria-hidden={!open}
-      className={`absolute left-[clamp(12px,3.5vw,62px)] top-[calc(100%+4px)] z-40 w-[min(340px,calc(100vw-24px))] origin-top-left rounded-[20px] border-0 bg-[var(--fl)] p-2.5 transition-all duration-200 ${
+      className={`absolute left-[clamp(20px,3vw,48px)] top-[calc(100%+4px)] z-40 w-[min(340px,calc(100vw-24px))] origin-top-left rounded-[20px] border-0 bg-[var(--fl)] p-2.5 transition-all duration-200 ${
         open
           ? 'sf-menu-open visible translate-y-0 scale-100 opacity-100'
           : 'invisible -translate-y-2 scale-[0.98] opacity-0 pointer-events-none'

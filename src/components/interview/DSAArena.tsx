@@ -65,7 +65,7 @@ const NativeCodeEditor = ({
 
   const lineCount = useMemo(() => {
     const count = value.split('\n').length;
-    return Math.max(count, 12);
+    return Math.max(count, 16);
   }, [value]);
 
   const handleScroll = () => {
@@ -96,11 +96,11 @@ const NativeCodeEditor = ({
   };
 
   return (
-    <div className="flex h-[360px] w-full overflow-hidden rounded-[14px] bg-[var(--cd)]">
+    <div className="flex h-[390px] w-full overflow-hidden bg-[var(--cd)]">
       <div
         ref={gutterRef}
         aria-hidden="true"
-        className="sf-tabular w-[52px] shrink-0 select-none overflow-hidden py-[18px] pr-3 text-right font-mono text-[13.5px] leading-[1.75] text-[var(--mu)] opacity-60"
+        className="sf-tabular w-[52px] shrink-0 select-none overflow-hidden border-r border-[var(--tr)] bg-[var(--sb)]/55 py-4 pr-3 text-right font-mono text-[13.5px] leading-[1.75] text-[var(--mu)] opacity-75"
       >
         {Array.from({ length: lineCount }, (_, idx) => (
           <div key={idx}>{idx + 1}</div>
@@ -118,7 +118,7 @@ const NativeCodeEditor = ({
         autoComplete="off"
         autoCorrect="off"
         aria-label={`${LANGUAGE_LABELS[language]} code editor`}
-        className="h-full w-full resize-none border-0 bg-transparent py-[18px] pr-5 pl-1 font-mono text-[13.5px] leading-[1.75] text-[var(--ink)] outline-none focus-visible:outline-none"
+        className="h-full w-full resize-none border-0 bg-transparent py-4 pr-5 pl-4 font-mono text-[13.5px] leading-[1.75] text-[var(--ink)] outline-none focus-visible:outline-none"
       />
     </div>
   );
@@ -239,12 +239,17 @@ export const DSAArena = ({ onEvaluationComplete }: DSAArenaProps) => {
   }
 
   const isSolved = solvedIds.includes(selectedProblem.id);
-  const difficultyColor =
+  const showCompanyTag =
+    Boolean(selectedProblem.companyTag) &&
+    selectedProblem.companyTag.trim().toLowerCase() !==
+      selectedProblem.category.trim().toLowerCase();
+
+  const difficultyTone =
     selectedProblem.difficulty === 'Easy'
-      ? 'text-[var(--gd)]'
+      ? 'success'
       : selectedProblem.difficulty === 'Medium'
-      ? 'text-[var(--wn)]'
-      : 'text-[var(--er)]';
+      ? 'warning'
+      : 'error';
 
   const handleSelectProblem = (index: number) => {
     const target = ALL_DSA_PROBLEMS[index];
@@ -390,501 +395,584 @@ export const DSAArena = ({ onEvaluationComplete }: DSAArenaProps) => {
   const solutionSnippet = getSolutionCode(selectedProblem, language);
 
   return (
-    <div className="w-full">
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-display m-0 text-[clamp(30px,4vw,48px)] font-bold leading-[1.08] tracking-[-0.04em] text-[var(--ink)]">
-            {selectedIndex + 1}. {selectedProblem.title}
-          </h1>
-          <p className="mt-2 mb-0 text-[14px] text-[var(--mu)]">
-            {selectedProblem.category} ·{' '}
-            <span className={`font-medium ${difficultyColor}`}>
-              {selectedProblem.difficulty}
-            </span>
-            {selectedProblem.companyTag ? ` · ${selectedProblem.companyTag}` : ''}
-            {isSolved && (
-              <span className="ml-2 font-medium text-[var(--gd)]">· Solved</span>
-            )}
+    <div className="w-full space-y-5">
+      {/* Top Problem Header Card */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] border border-[var(--tr)] bg-[var(--sb)] px-5 py-4 sm:px-6">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-display m-0 text-[clamp(24px,3vw,34px)] font-bold leading-[1.12] tracking-[-0.035em] text-[var(--ink)]">
+              {selectedIndex + 1}. {selectedProblem.title}
+            </h1>
+            <Chip tone={difficultyTone}>{selectedProblem.difficulty}</Chip>
+            {isSolved && <Chip tone="success">Solved</Chip>}
+          </div>
+          <p className="mt-1.5 mb-0 text-[13.5px] text-[var(--mu)]">
+            {selectedProblem.category}
+            {showCompanyTag ? ` · ${selectedProblem.companyTag}` : ''}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3.5 pt-1">
-          <span
-            aria-label="Elapsed practice time"
-            className="sf-tabular font-mono text-[14.5px] text-[var(--ink)]"
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-3 rounded-[10px] border border-[var(--tr)] bg-[var(--fl)] px-3.5 py-2 text-[13.5px]">
+            <span
+              aria-label="Elapsed practice time"
+              className="sf-tabular font-mono font-medium text-[var(--ink)]"
+            >
+              {formatStopwatch(elapsedSeconds)}
+            </span>
+            <span aria-hidden="true" className="h-3.5 w-px bg-[var(--tr)]" />
+            <span className="sf-tabular text-[var(--mu)]">
+              {solvedIds.length} / {ALL_DSA_PROBLEMS.length} solved
+            </span>
+          </div>
+
+          <Button
+            variant="secondary"
+            className="border border-[var(--tr)]"
+            onClick={() => setBrowserOpen(true)}
           >
-            {formatStopwatch(elapsedSeconds)}
-          </span>
-          <span className="sf-tabular text-[14px] text-[var(--mu)]">
-            {solvedIds.length} of {ALL_DSA_PROBLEMS.length} solved
-          </span>
-          <Button variant="secondary" onClick={() => setBrowserOpen(true)}>
             All problems
           </Button>
         </div>
       </div>
 
-      {/* Split Workspace */}
-      <div className="mt-9 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(280px,0.9fr)_1.3fr] lg:gap-14">
-        {/* Left Column: Problem Details Tabs */}
-        <div className="min-w-0">
-          <div
-            role="tablist"
-            aria-label="Problem details"
-            className="mb-5 inline-flex flex-wrap gap-0.5 rounded-[10px] bg-[var(--fl)] p-1"
-          >
-            {(
-              [
-                ['description', 'Description'],
-                ['hints', 'Hints'],
-                ['approach', 'Approach'],
-                ['solution', 'Solution'],
-              ] as Array<[ProblemTab, string]>
-            ).map(([tabId, label]) => (
-              <button
-                key={tabId}
-                type="button"
-                role="tab"
-                aria-selected={problemTab === tabId}
-                onClick={() => setProblemTab(tabId)}
-                className={`sf-btn rounded-[7px] border-0 px-3.5 py-[7px] text-[14px] font-semibold cursor-pointer ${
-                  problemTab === tabId
-                    ? 'bg-[var(--hv)] text-[var(--ink)]'
-                    : 'bg-transparent text-[var(--mu)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {problemTab === 'description' && (
-            <div className="space-y-4">
-              <p className="m-0 text-[15px] leading-[1.65] text-[var(--ink)]">
-                {selectedProblem.description}
-              </p>
-
-              {testCases.length > 0 ? (
-                <div className="space-y-3">
-                  {testCases.slice(0, 3).map((tc, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]"
-                    >
-                      <div>{tc.input}</div>
-                      <div className="text-[var(--mu)]">
-                        Output:{' '}
-                        <span className="text-[var(--ink)]">
-                          {tc.expectedOutput}
-                        </span>
-                      </div>
-                      {tc.explanation && (
-                        <div className="mt-1 font-sans text-[13px] text-[var(--mu)]">
-                          {tc.explanation}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
-                  {selectedProblem.examples}
-                </div>
-              )}
-
-              {(constraints.length > 0 ||
-                selectedProblem.optimalTimeComplexity) && (
-                <div className="space-y-1.5 pt-1 text-[14px] text-[var(--mu)]">
-                  {constraints.map((c, idx) => (
-                    <p key={idx} className="m-0 font-mono text-[13px]">
-                      {c}
-                    </p>
-                  ))}
-                  {selectedProblem.optimalTimeComplexity && (
-                    <p className="m-0 pt-1 text-[14px] text-[var(--mu)]">
-                      Aim for{' '}
-                      <span className="font-mono text-[var(--ink)]">
-                        {selectedProblem.optimalTimeComplexity}
-                      </span>{' '}
-                      time
-                      {selectedProblem.optimalSpaceComplexity ? (
-                        <>
-                          {' '}
-                          and{' '}
-                          <span className="font-mono text-[var(--ink)]">
-                            {selectedProblem.optimalSpaceComplexity}
-                          </span>{' '}
-                          space
-                        </>
-                      ) : null}
-                      .
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {problemTab === 'hints' && (
-            <div className="space-y-3">
-              {hints.length === 0 ? (
-                <Panel radius="md" className="px-5 py-4">
-                  <p className="m-0 text-[14.5px] text-[var(--mu)]">
-                    No hints are listed for this problem. Try writing a brute-force solution first, then look for repeated work.
-                  </p>
-                </Panel>
-              ) : (
-                <>
-                  {hints.slice(0, revealedHints).map((hint, idx) => (
-                    <Panel key={idx} radius="md" className="px-5 py-4">
-                      <span className="mb-1 block text-[12.5px] font-semibold text-[var(--ac)]">
-                        Hint {idx + 1}
-                      </span>
-                      <p className="m-0 text-[14.5px] leading-[1.6] text-[var(--ink)]">
-                        {hint}
-                      </p>
-                    </Panel>
-                  ))}
-
-                  {revealedHints < hints.length && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setRevealedHints((prev) => prev + 1)}
-                    >
-                      Reveal next hint ({revealedHints} of {hints.length})
-                    </Button>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-
-          {problemTab === 'approach' && (
-            <Panel radius="md" className="space-y-4 px-6 py-5">
-              <p className="m-0 text-[14.5px] leading-[1.65] text-[var(--ink)]">
-                {selectedProblem.optimalApproach ||
-                  'Identify the core invariant, track previously seen state with an auxiliary structure, and aim to pass through the input once.'}
-              </p>
-
-              {(selectedProblem.optimalTimeComplexity ||
-                selectedProblem.optimalSpaceComplexity) && (
-                <div className="flex flex-wrap gap-2">
-                  {selectedProblem.optimalTimeComplexity && (
-                    <Chip tone="accent">
-                      Time {selectedProblem.optimalTimeComplexity}
-                    </Chip>
-                  )}
-                  {selectedProblem.optimalSpaceComplexity && (
-                    <Chip tone="success">
-                      Space {selectedProblem.optimalSpaceComplexity}
-                    </Chip>
-                  )}
-                </div>
-              )}
-            </Panel>
-          )}
-
-          {problemTab === 'solution' && (
-            <div className="space-y-3">
-              {solutionSnippet ? (
-                <pre className="m-0 overflow-x-auto rounded-[14px] bg-[var(--cd)] p-5 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
-                  <code>{solutionSnippet}</code>
-                </pre>
-              ) : (
-                <Panel radius="md" className="space-y-3 px-6 py-5">
-                  <p className="m-0 text-[14.5px] leading-[1.65] text-[var(--ink)]">
-                    No pre-written {LANGUAGE_LABELS[language]} reference solution is stored for this problem.
-                  </p>
-                  {selectedProblem.optimalApproach && (
-                    <p className="m-0 text-[14px] leading-[1.6] text-[var(--mu)]">
-                      Optimal strategy: {selectedProblem.optimalApproach}
-                    </p>
-                  )}
-                  <p className="m-0 text-[13.5px] text-[var(--mu)]">
-                    Submit your attempt in the editor to get complexity analysis and edge-case feedback.
-                  </p>
-                </Panel>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Right Column: Editor, Controls & Test Console */}
-        <div className="min-w-0">
-          {/* Language & Reset Toolbar */}
-          <div className="mb-3.5 flex items-center justify-between gap-3">
-            <select
-              aria-label="Programming language"
-              value={language}
-              onChange={(e) =>
-                handleLanguageChange(e.target.value as SupportedLanguage)
-              }
-              className="w-auto rounded-[10px] border-0 bg-[var(--fl)] px-3.5 py-2.5 text-[15px] font-medium text-[var(--ink)]"
+      {/* Split IDE Workspace */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(340px,0.92fr)_1.25fr]">
+        {/* Left Pane: Problem Statement Card */}
+        <section className="flex min-w-0 flex-col overflow-hidden rounded-[18px] border border-[var(--tr)] bg-[var(--sb)]">
+          {/* Problem Tabs Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--tr)] bg-[var(--fl)]/70 px-4 py-2.5">
+            <div
+              role="tablist"
+              aria-label="Problem details"
+              className="inline-flex flex-wrap gap-1 rounded-[10px] bg-[var(--bg)]/60 p-1"
             >
-              <option value="cpp">C++</option>
-              <option value="python">Python</option>
-              <option value="java">Java</option>
-              <option value="javascript">JavaScript</option>
-            </select>
-
-            <Button
-              variant="secondary"
-              disabled={runStatus === 'running'}
-              onClick={handleResetCode}
-            >
-              Reset
-            </Button>
-          </div>
-
-          {/* Code Editor */}
-          <NativeCodeEditor
-            value={code}
-            onChange={setCode}
-            language={language}
-            onRunShortcut={() => void executeCode('run')}
-          />
-
-          {/* Run & Submit Buttons */}
-          <div className="mt-4 mb-7 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[13px] text-[var(--mu)]">
-              Ctrl+Enter runs test cases · Tab indents
-            </span>
-            <div className="flex items-center gap-3">
-              <Button
-                variant="secondary"
-                disabled={runStatus === 'running'}
-                onClick={() => void executeCode('run')}
-              >
-                {runStatus === 'running' && runMode === 'run'
-                  ? 'Running...'
-                  : 'Run code'}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={runStatus === 'running'}
-                onClick={() => void executeCode('submit')}
-              >
-                {runStatus === 'running' && runMode === 'submit'
-                  ? 'Submitting...'
-                  : 'Submit'}
-              </Button>
+              {(
+                [
+                  ['description', 'Description'],
+                  ['hints', 'Hints'],
+                  ['approach', 'Approach'],
+                  ['solution', 'Solution'],
+                ] as Array<[ProblemTab, string]>
+              ).map(([tabId, label]) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  role="tab"
+                  aria-selected={problemTab === tabId}
+                  onClick={() => setProblemTab(tabId)}
+                  className={`sf-btn rounded-[7px] border-0 px-3 py-1.5 text-[13.5px] font-semibold cursor-pointer ${
+                    problemTab === tabId
+                      ? 'bg-[var(--hv)] text-[var(--ink)]'
+                      : 'bg-transparent text-[var(--mu)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Bottom Console Tabs */}
-          <div
-            role="tablist"
-            aria-label="Execution console"
-            className="mb-4 inline-flex flex-wrap gap-0.5 rounded-[10px] bg-[var(--fl)] p-1"
-          >
-            {(
-              [
-                ['testcases', 'Test cases'],
-                ['custom', 'Custom input'],
-                ['evaluation', 'Evaluation'],
-              ] as Array<[ConsoleTab, string]>
-            ).map(([tabId, label]) => (
-              <button
-                key={tabId}
-                type="button"
-                role="tab"
-                aria-selected={consoleTab === tabId}
-                onClick={() => setConsoleTab(tabId)}
-                className={`sf-btn rounded-[7px] border-0 px-3.5 py-[7px] text-[14px] font-semibold cursor-pointer ${
-                  consoleTab === tabId
-                    ? 'bg-[var(--hv)] text-[var(--ink)]'
-                    : 'bg-transparent text-[var(--mu)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {/* Problem Pane Body */}
+          <div className="p-5 sm:p-6">
+            {problemTab === 'description' && (
+              <div className="space-y-5">
+                <p className="m-0 text-[15px] leading-[1.7] text-[var(--ink)]">
+                  {selectedProblem.description}
+                </p>
 
-          {/* Running State */}
-          {runStatus === 'running' && (
-            <div aria-label="Running code" className="space-y-3">
-              <SkeletonBlock className="h-[88px] rounded-[12px]" />
-              <SkeletonBlock className="h-[88px] rounded-[12px]" />
-            </div>
-          )}
-
-          {/* Error State */}
-          {runStatus === 'error' && runError && (
-            <NoticePanel
-              tone="error"
-              title="Execution failed"
-              description={runError}
-              actionLabel="Retry run"
-              onAction={() => void executeCode(runMode)}
-            />
-          )}
-
-          {/* Console: Test Cases Tab */}
-          {runStatus !== 'running' &&
-            runStatus !== 'error' &&
-            consoleTab === 'testcases' && (
-              <div className="space-y-3">
-                {evaluation?.testResults && evaluation.testResults.length > 0 ? (
-                  <>
-                    <div className="flex flex-wrap items-center gap-3 text-[13.5px]">
-                      <Chip
-                        tone={runStatus === 'passed' ? 'success' : 'error'}
-                      >
-                        {runStatus === 'passed' ? 'Passed' : 'Failed'} ·{' '}
-                        {evaluation.passedCount ??
-                          evaluation.testResults.filter((t) => t.passed).length}{' '}
-                        of{' '}
-                        {evaluation.totalCount ?? evaluation.testResults.length}
-                      </Chip>
-                      {typeof evaluation.runtimeMs === 'number' && (
-                        <span className="sf-tabular font-mono text-[var(--mu)]">
-                          {evaluation.runtimeMs} ms
-                        </span>
-                      )}
-                      {evaluation.memoryMb && (
-                        <span className="sf-tabular font-mono text-[var(--mu)]">
-                          {evaluation.memoryMb}
-                        </span>
-                      )}
-                    </div>
-
-                    {evaluation.testResults.map((tr, idx) => (
+                {testCases.length > 0 ? (
+                  <div className="space-y-3">
+                    {testCases.slice(0, 3).map((tc, idx) => (
                       <div
                         key={idx}
-                        className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]"
+                        className="rounded-[12px] border border-[var(--tr)] bg-[var(--cd)] p-4 font-mono text-[13px] leading-[1.7] text-[var(--ink)]"
                       >
-                        <div className="mb-1 flex items-center justify-between gap-2 font-sans text-[12.5px] font-semibold">
-                          <span className="text-[var(--mu)]">
-                            Case {idx + 1}
-                          </span>
-                          <span
-                            className={
-                              tr.passed
-                                ? 'text-[var(--gd)]'
-                                : 'text-[var(--er)]'
-                            }
-                          >
-                            {tr.passed ? 'Passed' : 'Failed'}
-                          </span>
+                        <div className="mb-1.5 font-sans text-[12px] font-semibold uppercase tracking-wide text-[var(--mu)]">
+                          Example {idx + 1}
                         </div>
-                        <div>Input: {tr.input}</div>
-                        <div>Expected: {tr.expectedOutput}</div>
                         <div>
-                          Your output:{' '}
-                          <span
-                            className={
-                              tr.passed
-                                ? 'text-[var(--gd)]'
-                                : 'text-[var(--er)]'
-                            }
-                          >
-                            {tr.actualOutput}
+                          <span className="text-[var(--mu)]">Input: </span>
+                          {tc.input}
+                        </div>
+                        <div>
+                          <span className="text-[var(--mu)]">Output: </span>
+                          <span className="font-semibold text-[var(--ink)]">
+                            {tc.expectedOutput}
                           </span>
                         </div>
+                        {tc.explanation && (
+                          <div className="mt-1.5 border-t border-[var(--tr)]/60 pt-1.5 font-sans text-[13px] text-[var(--mu)]">
+                            {tc.explanation}
+                          </div>
+                        )}
                       </div>
                     ))}
-                  </>
-                ) : testCases.length > 0 ? (
-                  testCases.map((tc, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]"
-                    >
-                      <div>Input: {tc.input}</div>
-                      <div>Expected: {tc.expectedOutput}</div>
-                      <div className="text-[var(--mu)]">
-                        Your output: run your code to see it here
-                      </div>
-                    </div>
-                  ))
+                  </div>
                 ) : (
-                  <div className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
-                    <div>{selectedProblem.examples}</div>
-                    <div className="text-[var(--mu)]">
-                      Your output: run your code to see it here
+                  <div className="rounded-[12px] border border-[var(--tr)] bg-[var(--cd)] p-4 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
+                    {selectedProblem.examples}
+                  </div>
+                )}
+
+                {(constraints.length > 0 ||
+                  selectedProblem.optimalTimeComplexity) && (
+                  <div className="rounded-[12px] border border-[var(--tr)] bg-[var(--fl)]/45 p-4">
+                    <div className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[var(--mu)]">
+                      Constraints &amp; Target Complexity
+                    </div>
+                    <div className="space-y-1.5 text-[13.5px] text-[var(--mu)]">
+                      {constraints.map((c, idx) => (
+                        <p key={idx} className="m-0 font-mono text-[13px] text-[var(--ink)]/90">
+                          • {c}
+                        </p>
+                      ))}
+                      {selectedProblem.optimalTimeComplexity && (
+                        <p className="m-0 pt-2 text-[13.5px] text-[var(--mu)]">
+                          Aim for{' '}
+                          <span className="font-mono font-semibold text-[var(--ink)]">
+                            {selectedProblem.optimalTimeComplexity}
+                          </span>{' '}
+                          time
+                          {selectedProblem.optimalSpaceComplexity ? (
+                            <>
+                              {' '}
+                              and{' '}
+                              <span className="font-mono font-semibold text-[var(--ink)]">
+                                {selectedProblem.optimalSpaceComplexity}
+                              </span>{' '}
+                              space
+                            </>
+                          ) : null}
+                          .
+                        </p>
+                      )}
                     </div>
                   </div>
                 )}
               </div>
             )}
 
-          {/* Console: Custom Input Tab */}
-          {runStatus !== 'running' &&
-            runStatus !== 'error' &&
-            consoleTab === 'custom' && (
+            {problemTab === 'hints' && (
               <div className="space-y-3">
-                <textarea
-                  rows={4}
-                  aria-label="Custom test input"
-                  value={customInput}
-                  onChange={(e) => setCustomInput(e.target.value)}
-                  placeholder="Enter custom input, for example: nums = [3, 2, 4], target = 6"
-                  className="w-full resize-y rounded-[12px] border-0 bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)] placeholder:text-[var(--mu)]"
-                />
-                {evaluation?.customOutput && (
-                  <div className="rounded-[12px] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
-                    <span className="block text-[12px] text-[var(--mu)]">
-                      Output
-                    </span>
-                    <div>{evaluation.customOutput}</div>
+                {hints.length === 0 ? (
+                  <div className="rounded-[12px] border border-[var(--tr)] bg-[var(--fl)]/50 px-5 py-4">
+                    <p className="m-0 text-[14.5px] text-[var(--mu)]">
+                      No hints are listed for this problem. Try writing a brute-force solution first, then look for repeated work.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {hints.slice(0, revealedHints).map((hint, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-[12px] border border-[var(--tr)] bg-[var(--fl)]/50 px-5 py-4"
+                      >
+                        <span className="mb-1 block text-[12.5px] font-semibold text-[var(--ac)]">
+                          Hint {idx + 1}
+                        </span>
+                        <p className="m-0 text-[14.5px] leading-[1.6] text-[var(--ink)]">
+                          {hint}
+                        </p>
+                      </div>
+                    ))}
+
+                    {revealedHints < hints.length && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="border border-[var(--tr)]"
+                        onClick={() => setRevealedHints((prev) => prev + 1)}
+                      >
+                        Reveal next hint ({revealedHints} of {hints.length})
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {problemTab === 'approach' && (
+              <div className="space-y-4 rounded-[12px] border border-[var(--tr)] bg-[var(--fl)]/50 px-5 py-5">
+                <p className="m-0 text-[14.5px] leading-[1.65] text-[var(--ink)]">
+                  {selectedProblem.optimalApproach ||
+                    'Identify the core invariant, track previously seen state with an auxiliary structure, and aim to pass through the input once.'}
+                </p>
+
+                {(selectedProblem.optimalTimeComplexity ||
+                  selectedProblem.optimalSpaceComplexity) && (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedProblem.optimalTimeComplexity && (
+                      <Chip tone="accent">
+                        Time {selectedProblem.optimalTimeComplexity}
+                      </Chip>
+                    )}
+                    {selectedProblem.optimalSpaceComplexity && (
+                      <Chip tone="success">
+                        Space {selectedProblem.optimalSpaceComplexity}
+                      </Chip>
+                    )}
                   </div>
                 )}
               </div>
             )}
 
-          {/* Console: Evaluation Tab */}
-          {runStatus !== 'running' &&
-            runStatus !== 'error' &&
-            consoleTab === 'evaluation' && (
-              <div>
-                {!evaluation ? (
-                  <Panel radius="md" className="px-6 py-5">
-                    <p className="m-0 text-[14.5px] text-[var(--mu)]">
-                      Run or submit your solution to see time complexity, space complexity, and missed edge cases.
-                    </p>
-                  </Panel>
+            {problemTab === 'solution' && (
+              <div className="space-y-3">
+                {solutionSnippet ? (
+                  <pre className="m-0 overflow-x-auto rounded-[12px] border border-[var(--tr)] bg-[var(--cd)] p-5 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
+                    <code>{solutionSnippet}</code>
+                  </pre>
                 ) : (
-                  <Panel radius="md" className="space-y-4 px-6 py-5">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <Chip tone={evaluation.isOptimal ? 'success' : 'warning'}>
-                        {evaluation.isOptimal
-                          ? 'Optimal approach'
-                          : 'Can be optimized'}
-                      </Chip>
-                      <Chip tone="accent">Time {evaluation.timeComplexity}</Chip>
-                      <Chip tone="default">
-                        Space {evaluation.spaceComplexity}
-                      </Chip>
-                      <span className="sf-tabular ml-auto font-display text-[22px] font-bold text-[var(--ink)]">
-                        {evaluation.score}/100
-                      </span>
-                    </div>
-
+                  <div className="space-y-3 rounded-[12px] border border-[var(--tr)] bg-[var(--fl)]/50 px-5 py-5">
                     <p className="m-0 text-[14.5px] leading-[1.65] text-[var(--ink)]">
-                      {evaluation.feedback}
+                      No pre-written {LANGUAGE_LABELS[language]} reference solution is stored for this problem.
                     </p>
+                    {selectedProblem.optimalApproach && (
+                      <p className="m-0 text-[14px] leading-[1.6] text-[var(--mu)]">
+                        Optimal strategy: {selectedProblem.optimalApproach}
+                      </p>
+                    )}
+                    <p className="m-0 text-[13.5px] text-[var(--mu)]">
+                      Submit your attempt in the editor to get complexity analysis and edge-case feedback.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
 
-                    {evaluation.edgeCasesMissed.length > 0 && (
-                      <div className="space-y-2">
-                        <span className="block text-[13px] font-medium text-[var(--mu)]">
-                          Edge cases to watch
-                        </span>
-                        <div className="flex flex-wrap gap-2">
-                          {evaluation.edgeCasesMissed.map((edge, idx) => (
-                            <Chip key={idx} tone="warning">
-                              {edge}
-                            </Chip>
-                          ))}
+        {/* Right Column: Two Stacked Bordered Panes (Code Editor + Execution Console) */}
+        <div className="flex min-w-0 flex-col gap-5">
+          {/* Right Top Pane: Code Editor Card */}
+          <section className="flex flex-col overflow-hidden rounded-[18px] border border-[var(--tr)] bg-[var(--sb)]">
+            {/* Editor Toolbar Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--tr)] bg-[var(--fl)]/70 px-4 py-2.5">
+              <div className="flex items-center gap-3">
+                <span className="text-[12.5px] font-semibold uppercase tracking-wide text-[var(--mu)]">
+                  Code
+                </span>
+                <span aria-hidden="true" className="h-4 w-px bg-[var(--tr)]" />
+                <select
+                  aria-label="Programming language"
+                  value={language}
+                  onChange={(e) =>
+                    handleLanguageChange(e.target.value as SupportedLanguage)
+                  }
+                  className="w-auto rounded-[8px] border border-[var(--tr)] bg-[var(--bg)] px-3 py-1.5 text-[13.5px] font-semibold text-[var(--ink)]"
+                >
+                  <option value="cpp">C++</option>
+                  <option value="python">Python</option>
+                  <option value="java">Java</option>
+                  <option value="javascript">JavaScript</option>
+                </select>
+              </div>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                className="border border-[var(--tr)]"
+                disabled={runStatus === 'running'}
+                onClick={handleResetCode}
+              >
+                Reset
+              </Button>
+            </div>
+
+            {/* Editor Surface */}
+            <NativeCodeEditor
+              value={code}
+              onChange={setCode}
+              language={language}
+              onRunShortcut={() => void executeCode('run')}
+            />
+
+            {/* Editor Action Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--tr)] bg-[var(--fl)]/50 px-4 py-3">
+              <span className="text-[12.5px] text-[var(--mu)]">
+                Ctrl+Enter runs test cases · Tab indents
+              </span>
+              <div className="flex items-center gap-2.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="border border-[var(--tr)]"
+                  disabled={runStatus === 'running'}
+                  onClick={() => void executeCode('run')}
+                >
+                  {runStatus === 'running' && runMode === 'run'
+                    ? 'Running...'
+                    : 'Run code'}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={runStatus === 'running'}
+                  onClick={() => void executeCode('submit')}
+                >
+                  {runStatus === 'running' && runMode === 'submit'
+                    ? 'Submitting...'
+                    : 'Submit'}
+                </Button>
+              </div>
+            </div>
+          </section>
+
+          {/* Right Bottom Pane: Execution Console Card */}
+          <section className="flex flex-col overflow-hidden rounded-[18px] border border-[var(--tr)] bg-[var(--sb)]">
+            {/* Console Tabs Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--tr)] bg-[var(--fl)]/70 px-4 py-2.5">
+              <div
+                role="tablist"
+                aria-label="Execution console"
+                className="inline-flex flex-wrap gap-1 rounded-[10px] bg-[var(--bg)]/60 p-1"
+              >
+                {(
+                  [
+                    ['testcases', 'Test cases'],
+                    ['custom', 'Custom input'],
+                    ['evaluation', 'Evaluation'],
+                  ] as Array<[ConsoleTab, string]>
+                ).map(([tabId, label]) => (
+                  <button
+                    key={tabId}
+                    type="button"
+                    role="tab"
+                    aria-selected={consoleTab === tabId}
+                    onClick={() => setConsoleTab(tabId)}
+                    className={`sf-btn rounded-[7px] border-0 px-3 py-1.5 text-[13.5px] font-semibold cursor-pointer ${
+                      consoleTab === tabId
+                        ? 'bg-[var(--hv)] text-[var(--ink)]'
+                        : 'bg-transparent text-[var(--mu)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {runStatus === 'passed' && (
+                <Chip tone="success">All cases passed</Chip>
+              )}
+              {runStatus === 'failed' && <Chip tone="error">Failed</Chip>}
+              {runStatus === 'running' && <Chip tone="accent">Running...</Chip>}
+            </div>
+
+            {/* Console Pane Body */}
+            <div className="p-4 sm:p-5">
+              {/* Running State */}
+              {runStatus === 'running' && (
+                <div aria-label="Running code" className="space-y-3">
+                  <SkeletonBlock className="h-[88px] rounded-[12px]" />
+                  <SkeletonBlock className="h-[88px] rounded-[12px]" />
+                </div>
+              )}
+
+              {/* Error State */}
+              {runStatus === 'error' && runError && (
+                <NoticePanel
+                  tone="error"
+                  title="Execution failed"
+                  description={runError}
+                  actionLabel="Retry run"
+                  onAction={() => void executeCode(runMode)}
+                />
+              )}
+
+              {/* Console: Test Cases Tab */}
+              {runStatus !== 'running' &&
+                runStatus !== 'error' &&
+                consoleTab === 'testcases' && (
+                  <div className="space-y-3">
+                    {evaluation?.testResults && evaluation.testResults.length > 0 ? (
+                      <>
+                        <div className="flex flex-wrap items-center gap-3 text-[13.5px]">
+                          <Chip
+                            tone={runStatus === 'passed' ? 'success' : 'error'}
+                          >
+                            {runStatus === 'passed' ? 'Passed' : 'Failed'} ·{' '}
+                            {evaluation.passedCount ??
+                              evaluation.testResults.filter((t) => t.passed)
+                                .length}{' '}
+                            of{' '}
+                            {evaluation.totalCount ??
+                              evaluation.testResults.length}
+                          </Chip>
+                          {typeof evaluation.runtimeMs === 'number' && (
+                            <span className="sf-tabular font-mono text-[var(--mu)]">
+                              {evaluation.runtimeMs} ms
+                            </span>
+                          )}
+                          {evaluation.memoryMb && (
+                            <span className="sf-tabular font-mono text-[var(--mu)]">
+                              {evaluation.memoryMb}
+                            </span>
+                          )}
+                        </div>
+
+                        {evaluation.testResults.map((tr, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-[12px] border border-[var(--tr)] bg-[var(--cd)] p-4 font-mono text-[13px] leading-[1.7] text-[var(--ink)]"
+                          >
+                            <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-[var(--tr)]/60 pb-1.5 font-sans text-[12.5px] font-semibold">
+                              <span className="text-[var(--mu)]">
+                                Case {idx + 1}
+                              </span>
+                              <span
+                                className={
+                                  tr.passed
+                                    ? 'text-[var(--gd)]'
+                                    : 'text-[var(--er)]'
+                                }
+                              >
+                                {tr.passed ? 'Passed' : 'Failed'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[var(--mu)]">Input: </span>
+                              {tr.input}
+                            </div>
+                            <div>
+                              <span className="text-[var(--mu)]">
+                                Expected:{' '}
+                              </span>
+                              {tr.expectedOutput}
+                            </div>
+                            <div>
+                              <span className="text-[var(--mu)]">
+                                Your output:{' '}
+                              </span>
+                              <span
+                                className={
+                                  tr.passed
+                                    ? 'text-[var(--gd)]'
+                                    : 'text-[var(--er)]'
+                                }
+                              >
+                                {tr.actualOutput}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    ) : testCases.length > 0 ? (
+                      testCases.map((tc, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-[12px] border border-[var(--tr)] bg-[var(--cd)] p-4 font-mono text-[13px] leading-[1.7] text-[var(--ink)]"
+                        >
+                          <div className="mb-1 font-sans text-[12px] font-semibold uppercase tracking-wide text-[var(--mu)]">
+                            Case {idx + 1}
+                          </div>
+                          <div>
+                            <span className="text-[var(--mu)]">Input: </span>
+                            {tc.input}
+                          </div>
+                          <div>
+                            <span className="text-[var(--mu)]">Expected: </span>
+                            {tc.expectedOutput}
+                          </div>
+                          <div className="text-[var(--mu)]">
+                            Your output: run your code to see it here
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="rounded-[12px] border border-[var(--tr)] bg-[var(--cd)] p-4 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
+                        <div>{selectedProblem.examples}</div>
+                        <div className="text-[var(--mu)]">
+                          Your output: run your code to see it here
                         </div>
                       </div>
                     )}
-                  </Panel>
+                  </div>
                 )}
-              </div>
-            )}
+
+              {/* Console: Custom Input Tab */}
+              {runStatus !== 'running' &&
+                runStatus !== 'error' &&
+                consoleTab === 'custom' && (
+                  <div className="space-y-3">
+                    <textarea
+                      rows={4}
+                      aria-label="Custom test input"
+                      value={customInput}
+                      onChange={(e) => setCustomInput(e.target.value)}
+                      placeholder="Enter custom input, for example: nums = [3, 2, 4], target = 6"
+                      className="w-full resize-y rounded-[12px] border border-[var(--tr)] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)] placeholder:text-[var(--mu)]"
+                    />
+                    {evaluation?.customOutput && (
+                      <div className="rounded-[12px] border border-[var(--tr)] bg-[var(--cd)] px-4 py-3 font-mono text-[13px] leading-[1.7] text-[var(--ink)]">
+                        <span className="block text-[12px] text-[var(--mu)]">
+                          Output
+                        </span>
+                        <div>{evaluation.customOutput}</div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+              {/* Console: Evaluation Tab */}
+              {runStatus !== 'running' &&
+                runStatus !== 'error' &&
+                consoleTab === 'evaluation' && (
+                  <div>
+                    {!evaluation ? (
+                      <div className="rounded-[12px] border border-[var(--tr)] bg-[var(--fl)]/40 px-5 py-5">
+                        <p className="m-0 text-[14.5px] text-[var(--mu)]">
+                          Run or submit your solution to see time complexity, space complexity, and missed edge cases.
+                        </p>
+                      </div>
+                    ) : (
+                      <Panel
+                        radius="md"
+                        className="space-y-4 border border-[var(--tr)] px-5 py-5"
+                      >
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <Chip
+                            tone={evaluation.isOptimal ? 'success' : 'warning'}
+                          >
+                            {evaluation.isOptimal
+                              ? 'Optimal approach'
+                              : 'Can be optimized'}
+                          </Chip>
+                          <Chip tone="accent">
+                            Time {evaluation.timeComplexity}
+                          </Chip>
+                          <Chip tone="default">
+                            Space {evaluation.spaceComplexity}
+                          </Chip>
+                          <span className="sf-tabular ml-auto font-display text-[22px] font-bold text-[var(--ink)]">
+                            {evaluation.score}/100
+                          </span>
+                        </div>
+
+                        <p className="m-0 text-[14.5px] leading-[1.65] text-[var(--ink)]">
+                          {evaluation.feedback}
+                        </p>
+
+                        {evaluation.edgeCasesMissed.length > 0 && (
+                          <div className="space-y-2 border-t border-[var(--tr)] pt-3">
+                            <span className="block text-[13px] font-medium text-[var(--mu)]">
+                              Edge cases to watch
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                              {evaluation.edgeCasesMissed.map((edge, idx) => (
+                                <Chip key={idx} tone="warning">
+                                  {edge}
+                                </Chip>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </Panel>
+                    )}
+                  </div>
+                )}
+            </div>
+          </section>
         </div>
       </div>
 
@@ -899,10 +987,10 @@ export const DSAArena = ({ onEvaluationComplete }: DSAArenaProps) => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[85vh] w-full max-w-[760px] flex-col rounded-[24px] bg-[var(--bg)] p-6 sm:p-7"
+            className="flex max-h-[85vh] w-full max-w-[760px] flex-col rounded-[22px] border border-[var(--tr)] bg-[var(--bg)] p-6 sm:p-7"
             style={{ boxShadow: 'var(--menu-shadow)' }}
           >
-            <div className="mb-5 flex items-center justify-between gap-3">
+            <div className="mb-5 flex items-center justify-between gap-3 border-b border-[var(--tr)] pb-4">
               <div>
                 <h2 className="font-display m-0 text-[22px] font-bold text-[var(--ink)]">
                   All problems
@@ -914,6 +1002,7 @@ export const DSAArena = ({ onEvaluationComplete }: DSAArenaProps) => {
               <Button
                 variant="secondary"
                 size="sm"
+                className="border border-[var(--tr)]"
                 onClick={() => setBrowserOpen(false)}
               >
                 Close
@@ -927,13 +1016,13 @@ export const DSAArena = ({ onEvaluationComplete }: DSAArenaProps) => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by title, topic, or company"
-                className="w-full rounded-[10px] border-0 bg-[var(--fl)] px-3.5 py-2.5 text-[14.5px] font-medium text-[var(--ink)] placeholder:text-[var(--mu)]"
+                className="w-full rounded-[10px] border border-[var(--tr)] bg-[var(--fl)] px-3.5 py-2.5 text-[14.5px] font-medium text-[var(--ink)] placeholder:text-[var(--mu)]"
               />
               <select
                 aria-label="Filter by topic"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="w-full rounded-[10px] border-0 bg-[var(--fl)] px-3.5 py-2.5 text-[14.5px] font-medium text-[var(--ink)]"
+                className="w-full rounded-[10px] border border-[var(--tr)] bg-[var(--fl)] px-3.5 py-2.5 text-[14.5px] font-medium text-[var(--ink)]"
               >
                 {categories.map((cat) => (
                   <option key={cat} value={cat}>
@@ -983,10 +1072,10 @@ export const DSAArena = ({ onEvaluationComplete }: DSAArenaProps) => {
                       key={problem.id}
                       type="button"
                       onClick={() => handleSelectProblem(idx)}
-                      className={`flex w-full items-center justify-between gap-4 rounded-[14px] border-0 px-4 py-3.5 text-left transition-colors cursor-pointer ${
+                      className={`flex w-full items-center justify-between gap-4 rounded-[12px] border px-4 py-3 text-left transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[var(--acs)] text-[var(--ink)]'
-                          : 'bg-[var(--fl)] text-[var(--ink)] hover:bg-[var(--hv)]'
+                          ? 'border-[var(--ac)] bg-[var(--acs)] text-[var(--ink)]'
+                          : 'border-[var(--tr)] bg-[var(--fl)]/70 text-[var(--ink)] hover:bg-[var(--hv)]'
                       }`}
                     >
                       <div className="min-w-0">

@@ -10,6 +10,7 @@ import { Panel } from '@/components/ui/Panel';
 import { Waveform } from '@/components/ui/Waveform';
 import { NoticePanel, SkeletonBlock } from '@/components/ui/States';
 import {
+  CallStatus,
   InterviewLanguage,
   InterviewerVoice,
   ProctoringMetrics,
@@ -20,6 +21,21 @@ import toast from 'react-hot-toast';
 
 type InterviewMode = 'video' | 'voice';
 type CameraState = 'off' | 'requesting' | 'active' | 'denied' | 'error';
+
+interface FullscreenElement extends HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+  mozRequestFullScreen?: () => Promise<void> | void;
+  msRequestFullscreen?: () => Promise<void> | void;
+}
+
+interface FullscreenDocument extends Document {
+  webkitFullscreenElement?: Element | null;
+  mozFullScreenElement?: Element | null;
+  msFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+  mozCancelFullScreen?: () => Promise<void> | void;
+  msExitFullscreen?: () => Promise<void> | void;
+}
 
 const SESSION_DURATION_SECONDS = 15 * 60;
 const MAX_VIOLATION_STRIKES = 3;
@@ -54,6 +70,17 @@ const formatTimer = (seconds: number): string => {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
+};
+
+const checkIsDocumentFullscreen = (): boolean => {
+  if (typeof document === 'undefined') return false;
+  const doc = document as FullscreenDocument;
+  return Boolean(
+    doc.fullscreenElement ||
+      doc.webkitFullscreenElement ||
+      doc.mozFullScreenElement ||
+      doc.msFullscreenElement
+  );
 };
 
 export const InterviewRoom = () => {
@@ -121,7 +148,7 @@ export const InterviewRoom = () => {
     cameraOutStreak: 0,
   });
 
-  // Strict proctoring & tab-locking state
+  // Strict proctoring & fullscreen tab-locking state
   const [proctoring, setProctoring] = useState<ProctoringMetrics>({
     tabSwitchCount: 0,
     windowBlurCount: 0,
@@ -130,14 +157,19 @@ export const InterviewRoom = () => {
     alerts: [],
   });
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [needsInitialFullscreen, setNeedsInitialFullscreen] = useState<boolean>(false);
   const [isProctorLocked, setIsProctorLocked] = useState<boolean>(false);
   const [lockReason, setLockReason] = useState<string>('');
   const [strikeCount, setStrikeCount] = useState<number>(0);
 
+  // Synchronous refs eliminate stale closures and race conditions between DOM events
   const strikeCountRef = useRef<number>(0);
   const remainingSecondsRef = useRef<number>(SESSION_DURATION_SECONDS);
   const lastViolationTsRef = useRef<number>(0);
-  const liveStartedAtRef = useRef<number>(0);
+  const isProctorLockedRef = useRef<boolean>(false);
+  const hasEnteredFullscreenWhileLiveRef = useRef<boolean>(false);
+  const isEndingRef = useRef<boolean>(false);
+  const prevCallStatusRef = useRef<CallStatus>('INACTIVE');
 
   // Post-interview evaluation state
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
@@ -184,34 +216,88 @@ export const InterviewRoom = () => {
     return null;
   }, [transcripts]);
 
-  // Fullscreen helpers
-  const enterFullscreen = useCallback(async () => {
-    if (typeof document === 'undefined') return;
-    if (document.fullscreenElement) {
+  // Cross-browser fullscreen helpers
+  const enterFullscreen = useCallback(async (): Promise<boolean> => {
+    if (typeof document === 'undefined') return false;
+    if (checkIsDocumentFullscreen()) {
       setIsFullscreen(true);
-      return;
+      setNeedsInitialFullscreen(false);
+      return true;
     }
+
+    const docEl = document.documentElement as FullscreenElement;
     try {
-      await document.documentElement.requestFullscreen();
-      setIsFullscreen(true);
+      if (typeof docEl.requestFullscreen === 'function') {
+        await docEl
+          .requestFullscreen({ navigationUI: 'hide' })
+          .catch(() => docEl.requestFullscreen());
+      } else if (typeof docEl.webkitRequestFullscreen === 'function') {
+        await docEl.webkitRequestFullscreen();
+      } else if (typeof docEl.mozRequestFullScreen === 'function') {
+        await docEl.mozRequestFullScreen();
+      } else if (typeof docEl.msRequestFullscreen === 'function') {
+        await docEl.msRequestFullscreen();
+      } else {
+        setIsFullscreen(false);
+        return false;
+      }
+
+      const entered = checkIsDocumentFullscreen();
+      setIsFullscreen(entered);
+      if (entered) setNeedsInitialFullscreen(false);
+      return entered;
     } catch {
       setIsFullscreen(false);
+      return false;
     }
   }, []);
 
   const exitFullscreen = useCallback(async () => {
     if (typeof document === 'undefined') return;
-    if (!document.fullscreenElement) {
+    if (!checkIsDocumentFullscreen()) {
       setIsFullscreen(false);
       return;
     }
+
+    const doc = document as FullscreenDocument;
     try {
-      await document.exitFullscreen();
+      if (typeof doc.exitFullscreen === 'function') {
+        await doc.exitFullscreen();
+      } else if (typeof doc.webkitExitFullscreen === 'function') {
+        await doc.webkitExitFullscreen();
+      } else if (typeof doc.mozCancelFullScreen === 'function') {
+        await doc.mozCancelFullScreen();
+      } else if (typeof doc.msExitFullscreen === 'function') {
+        await doc.msExitFullscreen();
+      }
     } catch {
       // Ignore fullscreen exit errors
     } finally {
       setIsFullscreen(false);
     }
+  }, []);
+
+  // Keep isFullscreen synced with the browser at all times
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const active = checkIsDocumentFullscreen();
+      setIsFullscreen((prev) => (prev === active ? prev : active));
+      if (active) {
+        setNeedsInitialFullscreen(false);
+      }
+    };
+
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    document.addEventListener('mozfullscreenchange', syncFullscreen);
+    document.addEventListener('MSFullscreenChange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+      document.removeEventListener('mozfullscreenchange', syncFullscreen);
+      document.removeEventListener('MSFullscreenChange', syncFullscreen);
+    };
   }, []);
 
   // Camera stop helper (always releases hardware indicator)
@@ -288,12 +374,23 @@ export const InterviewRoom = () => {
     }
   }, [isFinished, isLive, proctoring]);
 
-  // Centralized strict violation handler (zero side-effects inside state updaters)
+  // Deterministic violation handler: zero blind-spot grace timer, 1 strike per exit episode
   const recordProctorViolation = useCallback(
     (type: 'tab' | 'blur' | 'fullscreen', reason: string, penalty: number) => {
+      if (isEndingRef.current) return;
+
+      // If already locked on this exit episode, update reason if it escalated to fullscreen exit
+      // without double-counting strikes for the same action.
+      if (isProctorLockedRef.current) {
+        if (type === 'fullscreen') {
+          setLockReason(reason);
+        }
+        return;
+      }
+
       const now = Date.now();
-      if (now - liveStartedAtRef.current < 1800) return;
-      if (now - lastViolationTsRef.current < 1200) return;
+      // Tiny 400ms deduplication window only for simultaneous blur + visibilitychange + fullscreenchange
+      if (now - lastViolationTsRef.current < 400) return;
       lastViolationTsRef.current = now;
 
       const timeTag = formatTimer(remainingSecondsRef.current);
@@ -315,7 +412,11 @@ export const InterviewRoom = () => {
       setStrikeCount(nextStrikes);
 
       if (nextStrikes >= MAX_VIOLATION_STRIKES) {
+        isEndingRef.current = true;
+        isProctorLockedRef.current = false;
+        hasEnteredFullscreenWhileLiveRef.current = false;
         setIsProctorLocked(false);
+        setNeedsInitialFullscreen(false);
         toast.error(
           `Interview ended: ${MAX_VIOLATION_STRIKES} proctoring violations reached.`
         );
@@ -323,8 +424,10 @@ export const InterviewRoom = () => {
         stopCameraStream();
         void exitFullscreen();
       } else {
+        isProctorLockedRef.current = true;
         setLockReason(reason);
         setIsProctorLocked(true);
+        setNeedsInitialFullscreen(false);
         toast.error(
           `Proctoring lock (${nextStrikes}/${MAX_VIOLATION_STRIKES}): ${reason}`
         );
@@ -333,13 +436,89 @@ export const InterviewRoom = () => {
     [exitFullscreen, stopCameraStream, stopInterview]
   );
 
-  // Track when ACTIVE session begins for grace period
+  // Confirm fullscreen state once the call becomes ACTIVE
   useEffect(() => {
-    if (isLive) {
-      liveStartedAtRef.current = Date.now();
-      setIsFullscreen(Boolean(document.fullscreenElement));
+    if (!isLive) {
+      hasEnteredFullscreenWhileLiveRef.current = false;
+      setNeedsInitialFullscreen(false);
+      return;
     }
+
+    if (isEndingRef.current) return;
+
+    const currentlyFull = checkIsDocumentFullscreen();
+    setIsFullscreen(currentlyFull);
+
+    if (currentlyFull) {
+      hasEnteredFullscreenWhileLiveRef.current = true;
+      setNeedsInitialFullscreen(false);
+      return;
+    }
+
+    // Wait briefly in case browser fullscreen transition is finishing
+    hasEnteredFullscreenWhileLiveRef.current = false;
+    const timer = setTimeout(() => {
+      if (isEndingRef.current) return;
+      const nowFull = checkIsDocumentFullscreen();
+      setIsFullscreen(nowFull);
+      if (nowFull) {
+        hasEnteredFullscreenWhileLiveRef.current = true;
+        setNeedsInitialFullscreen(false);
+      } else if (!isProctorLockedRef.current) {
+        setNeedsInitialFullscreen(true);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
   }, [isLive]);
+
+  // Continuous 500ms fullscreen watchdog — guarantees exiting fullscreen can NEVER be missed
+  useEffect(() => {
+    if (!isLive) return;
+
+    const watchdog = setInterval(() => {
+      if (isEndingRef.current) return;
+
+      const currentlyFull = checkIsDocumentFullscreen();
+      setIsFullscreen((prev) => (prev === currentlyFull ? prev : currentlyFull));
+
+      if (currentlyFull) {
+        hasEnteredFullscreenWhileLiveRef.current = true;
+        setNeedsInitialFullscreen(false);
+        return;
+      }
+
+      if (isProctorLockedRef.current) return;
+
+      if (hasEnteredFullscreenWhileLiveRef.current) {
+        recordProctorViolation(
+          'fullscreen',
+          'Exited fullscreen mode during interview',
+          15
+        );
+      } else {
+        setNeedsInitialFullscreen(true);
+      }
+    }, 500);
+
+    return () => clearInterval(watchdog);
+  }, [isLive, recordProctorViolation]);
+
+  // End-of-interview cleanup strictly on transition INTO 'FINISHED'
+  useEffect(() => {
+    const prevStatus = prevCallStatusRef.current;
+    prevCallStatusRef.current = callStatus;
+
+    if (callStatus === 'FINISHED' && prevStatus !== 'FINISHED') {
+      isEndingRef.current = true;
+      isProctorLockedRef.current = false;
+      hasEnteredFullscreenWhileLiveRef.current = false;
+      setIsProctorLocked(false);
+      setNeedsInitialFullscreen(false);
+      stopCameraStream();
+      void exitFullscreen();
+    }
+  }, [callStatus, exitFullscreen, stopCameraStream]);
 
   // Re-attach stream if video element mounts while stream is active
   useEffect(() => {
@@ -360,21 +539,11 @@ export const InterviewRoom = () => {
 
   useEffect(() => {
     return () => {
+      isEndingRef.current = true;
       stopCameraStream();
       void exitFullscreen();
     };
   }, [exitFullscreen, stopCameraStream]);
-
-  // Auto-stop camera & exit fullscreen as soon as interview finishes
-  useEffect(() => {
-    if (isFinished) {
-      setIsProctorLocked(false);
-      if (cameraState === 'active') {
-        stopCameraStream();
-      }
-      void exitFullscreen();
-    }
-  }, [cameraState, exitFullscreen, isFinished, stopCameraStream]);
 
   // Pure countdown timer during ACTIVE call
   useEffect(() => {
@@ -390,6 +559,7 @@ export const InterviewRoom = () => {
   // Stop interview cleanly when countdown hits zero
   useEffect(() => {
     if (isLive && remainingSeconds === 0) {
+      isEndingRef.current = true;
       stopInterview();
     }
   }, [isLive, remainingSeconds, stopInterview]);
@@ -554,7 +724,7 @@ export const InterviewRoom = () => {
     if (!isLive) return;
 
     const handleVisibility = () => {
-      if (document.hidden) {
+      if (document.hidden && !isEndingRef.current) {
         recordProctorViolation(
           'tab',
           'Switched browser tab during interview',
@@ -564,6 +734,7 @@ export const InterviewRoom = () => {
     };
 
     const handleBlur = () => {
+      if (isEndingRef.current || !hasEnteredFullscreenWhileLiveRef.current) return;
       recordProctorViolation(
         'blur',
         'Interview window lost focus (Alt+Tab or external app)',
@@ -572,14 +743,25 @@ export const InterviewRoom = () => {
     };
 
     const handleFullscreenChange = () => {
-      const currentlyFull = Boolean(document.fullscreenElement);
-      setIsFullscreen(currentlyFull);
-      if (!currentlyFull) {
+      if (isEndingRef.current) return;
+
+      const currentlyFull = checkIsDocumentFullscreen();
+      setIsFullscreen((prev) => (prev === currentlyFull ? prev : currentlyFull));
+
+      if (currentlyFull) {
+        hasEnteredFullscreenWhileLiveRef.current = true;
+        setNeedsInitialFullscreen(false);
+        return;
+      }
+
+      if (hasEnteredFullscreenWhileLiveRef.current) {
         recordProctorViolation(
           'fullscreen',
           'Exited fullscreen mode during interview',
           15
         );
+      } else if (!isProctorLockedRef.current) {
+        setNeedsInitialFullscreen(true);
       }
     };
 
@@ -619,6 +801,9 @@ export const InterviewRoom = () => {
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('blur', handleBlur);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    document.addEventListener('mozfullscreenchange', handleFullscreenChange);
+    document.addEventListener('MSFullscreenChange', handleFullscreenChange);
     document.addEventListener('contextmenu', handleContextMenu);
     document.addEventListener('copy', handleClipboardBlock);
     document.addEventListener('cut', handleClipboardBlock);
@@ -630,6 +815,9 @@ export const InterviewRoom = () => {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+      document.removeEventListener('mozfullscreenchange', handleFullscreenChange);
+      document.removeEventListener('MSFullscreenChange', handleFullscreenChange);
       document.removeEventListener('contextmenu', handleContextMenu);
       document.removeEventListener('copy', handleClipboardBlock);
       document.removeEventListener('cut', handleClipboardBlock);
@@ -747,25 +935,42 @@ export const InterviewRoom = () => {
   };
 
   const handleResumeFromLock = async () => {
-    await enterFullscreen();
-    lastViolationTsRef.current = Date.now();
-    setIsProctorLocked(false);
-    setLockReason('');
+    const ok = await enterFullscreen();
+    // Only unlock once the browser is confirmed back in fullscreen.
+    // Do NOT reset lastViolationTsRef so an immediate repeat Esc still triggers a strike!
+    if (ok && checkIsDocumentFullscreen()) {
+      hasEnteredFullscreenWhileLiveRef.current = true;
+      isProctorLockedRef.current = false;
+      setIsFullscreen(true);
+      setIsProctorLocked(false);
+      setNeedsInitialFullscreen(false);
+      setLockReason('');
+    } else {
+      toast.error('Please allow fullscreen mode in your browser to resume.');
+    }
   };
 
   const handleStartOrEnd = async () => {
     if (isLive || isConnecting) {
+      isEndingRef.current = true;
+      isProctorLockedRef.current = false;
+      hasEnteredFullscreenWhileLiveRef.current = false;
       setIsProctorLocked(false);
+      setNeedsInitialFullscreen(false);
       stopInterview();
       stopCameraStream();
       await exitFullscreen();
       return;
     }
 
-    // Trigger fullscreen immediately inside user click gesture
-    void enterFullscreen();
+    // 1. Trigger fullscreen synchronously inside click gesture
+    const fsPromise = enterFullscreen();
 
-    // Reset session trackers for a fresh interview
+    // 2. Reset all proctoring & session trackers cleanly
+    isEndingRef.current = false;
+    isProctorLockedRef.current = false;
+    hasEnteredFullscreenWhileLiveRef.current = false;
+    lastViolationTsRef.current = 0;
     evaluatedForSessionRef.current = false;
     setEvaluation(null);
     setEvalError(null);
@@ -774,8 +979,8 @@ export const InterviewRoom = () => {
     strikeCountRef.current = 0;
     setStrikeCount(0);
     setIsProctorLocked(false);
+    setNeedsInitialFullscreen(false);
     setLockReason('');
-    lastViolationTsRef.current = 0;
 
     frameSamplesRef.current = {
       total: 0,
@@ -793,6 +998,8 @@ export const InterviewRoom = () => {
       proctoringScore: 100,
       alerts: [],
     });
+
+    await fsPromise;
 
     if (mode === 'video' && cameraState !== 'active') {
       await startCameraStream();
@@ -843,7 +1050,55 @@ export const InterviewRoom = () => {
 
   return (
     <div className="w-full">
-      {/* Proctoring Security Lock Overlay */}
+      {/* Initial Fullscreen Gate (shown without strike if browser permission prompt exited fullscreen) */}
+      {isLive && needsInitialFullscreen && !isProctorLocked && !isFullscreen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fs-gate-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-5 backdrop-blur-md"
+        >
+          <Panel
+            tone="default"
+            radius="xl"
+            className="w-full max-w-[460px] px-8 py-8 text-center"
+          >
+            <span className="inline-flex items-center gap-2 rounded-full bg-[var(--acs)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--ac)]">
+              Proctoring lock
+            </span>
+
+            <h2
+              id="fs-gate-title"
+              className="font-display mt-5 mb-2 text-[26px] font-bold tracking-[-0.02em] text-[var(--ink)]"
+            >
+              Enter fullscreen to begin
+            </h2>
+
+            <p className="mb-7 text-[14.5px] leading-[1.6] text-[var(--mu)]">
+              Your browser paused fullscreen while checking microphone or camera permissions. Lock fullscreen now to continue your interview.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={() => void handleResumeFromLock()}
+              >
+                Enter fullscreen &amp; continue
+              </Button>
+              <Button
+                variant="danger"
+                size="lg"
+                onClick={() => void handleStartOrEnd()}
+              >
+                End interview
+              </Button>
+            </div>
+          </Panel>
+        </div>
+      )}
+
+      {/* Proctoring Security Lock Overlay (after violation strike) */}
       {isLive && isProctorLocked && (
         <div
           role="alertdialog"
@@ -1268,7 +1523,7 @@ export const InterviewRoom = () => {
           </Button>
         </div>
 
-        {/* Toggleable Full Transcript Panel */}
+        {/* Toggleable Fullscreen-Safe Transcript Panel */}
         {showTranscript && (
           <Panel radius="lg" className="mt-6 px-6 py-5 sm:px-7 sm:py-6">
             <div className="mb-4 flex items-center justify-between gap-3">
